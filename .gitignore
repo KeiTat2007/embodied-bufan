@@ -1,0 +1,78 @@
+# ============================================================
+# Prime Lite 黑客松团队仓库 .gitignore
+# 原则：只提交源码、脚本、提示词和文档；编译产物、录制数据、密钥一律不提交
+# ============================================================
+
+# ---------- ROS2 / colcon 编译产物（只在各自的 Ubuntu 上本地生成） ----------
+build/
+install/
+log/
+**/build/
+**/install/
+**/log/
+COLCON_IGNORE.bak
+
+# ---------- rosbag 与录制数据（体积大，用网盘或 U 盘单独传） ----------
+rosbag2_*/
+*.db3
+*.mcap
+*.bag
+# record_replay 录下的轨迹如果要共享，把这一段改成白名单
+# recordings/
+# *.npy
+# *.npz
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# 主办方要求只用系统 Python；防止有人误建 venv 后提交进来
+venv/
+.venv/
+env/
+
+# ---------- C++ ----------
+*.o
+*.so
+*.a
+compile_commands.json
+.cache/
+
+# ---------- 密钥与本机配置（绝不提交） ----------
+.env
+.env.*
+!.env.example
+*token*
+*secret*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+# MCP_AUTH_TOKEN 等写在这里，用 source 加载，不进 git
+local_env.sh
+# 代理配置含节点密钥
+clash-ubuntu/
+CA-VM.yaml
+*.yaml.old-*
+# Claude Code 的个人设置（共享的 .claude/settings.json 和 CLAUDE.md 可以提交）
+.claude/settings.local.json
+
+# ---------- 编辑器与系统文件 ----------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 比赛材料里的大文件 ----------
+*.zip
+*.mp4
+*.mov

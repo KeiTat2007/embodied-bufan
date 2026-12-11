@@ -1,0 +1,10 @@
+# 统一 LF，避免 Windows 提交的脚本在 Ubuntu 上因 CRLF 报错
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.pdf binary
