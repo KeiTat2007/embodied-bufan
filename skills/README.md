@@ -1,6 +1,8 @@
 # Skill 总览：官方已有的，和我们要写的
 
-> 状态（2026-12-12）：官方 skill 已核实（主办方仓库 `lite_hackthon_repo` 的 `0be6999`）；我们的 skill **都还没写**。整体方案见 [docs/积木复现方案.md](../docs/积木复现方案.md)。
+> 状态（2026-12-12）：官方 skill 已核实（主办方仓库 `lite_hackthon_repo` 的 `0be6999`）。我们的 6 个 skill 的 `SKILL.md` 已写，
+> 背后的程序见 [harness/README.md](../harness/README.md)。**只在模拟器上测过，还没上真机。** block-observe 的自动识别、block-verify 的视觉复检、
+> 转腕放置是第三期，现在真机上由人或模型看图给框、由 B 判复检。整体方案见 [docs/积木复现方案.md](../docs/积木复现方案.md)。
 
 智能体软件（DSH、Qoder 等，接主办方模型）读取这些 skill，决定下一步调哪个。我们的 skill 放在本目录 `skills/<名称>/SKILL.md`；用哪个智能体软件，就把它们链接或复制到该软件的 skill 目录。官方 skill 在主控电脑主办方仓库的 `lite_ws/.dsh/skills/` 下，**不复制进本仓库**。
 
@@ -38,12 +40,12 @@
 
 | 文件夹 | 做什么 | 依赖官方 | 会不会动 | 状态 |
 |---|---|---|---|---|
-| `skills/block-plan/` | 读布局 JSON，校验越界、重叠、支撑关系，排顺序，换算成米；超出支持范围时在动手前指出具体是哪一步 | 无 | 不会 | 程序已写（`harness.cli plan`，见 [harness/README.md](../harness/README.md)），`SKILL.md` 待写 |
-| `skills/block-observe/` | 拍一帧头部图像，五种颜色各问一次 PhysBrain，用 OpenCV 复核颜色和轮廓，再取深度，输出位置、朝向和**给 `detect` 用的像素框** | 无（直接用主控 MCP 和 PhysBrain） | 不会 | 待写 |
-| `skills/block-pick/` | 抓起指定颜色的那块：按官方顺序调 `detect → plan → demo → tri → pre → grasp`，每步检查返回结果 | `lite-grasp` | 会 | 待写 |
-| `skills/block-place/` | 把第 N 步的目标换算成 `place_block` 的 (x, y) 和下方顶面高度（第一层取桌面，第二层取下层块顶面）；要角度时改走我们的 `place_with_yaw()`（到放置点上方后转腕） | `lite-grasp` | 会 | 待写 |
-| `skills/block-verify/` | 放完后重新拍照定位，和目标比较位置、高度和角度（按 90° 对称），返回 PASS / FAIL / UNKNOWN | 无 | 不会 | 待写 |
-| `skills/block-status/` | 查已完成的步骤、各步复检结果、放行记录、当前允许的下一步，给模型做决策用 | 无 | 不会 | 待写 |
+| `skills/block-plan/` | 读布局 JSON，校验越界、重叠、支撑关系，排顺序，换算成米；超出支持范围时在动手前指出具体是哪一步 | 无 | 不会 | 程序和 `SKILL.md` 已写（`plan`、`board-fit`、`check-config`） |
+| `skills/block-observe/` | 拍一帧头部图像，五种颜色各问一次 PhysBrain，用 OpenCV 复核颜色和轮廓，再取深度，输出位置、朝向和**给 `detect` 用的像素框** | 无（直接用主控 MCP 和 PhysBrain） | 不会 | `observe` 已写：模拟自动生成观测，真机用 `--file` 登记观测文件；头部相机 + PhysBrain 自动识别是第三期 |
+| `skills/block-pick/` | 抓起指定颜色的那块：按官方顺序调 `detect → plan → demo → tri → pre → grasp`，每步检查返回结果 | `lite-grasp` | 会 | 已写（`pick`）：按官方顺序逐步调用，真机上框和像素点由看图的人或模型给 |
+| `skills/block-place/` | 把第 N 步的目标换算成 `place_block` 的 (x, y) 和下方顶面高度（第一层取桌面，第二层取下层块顶面）；要角度时改走我们的 `place_with_yaw()`（到放置点上方后转腕） | `lite-grasp` | 会 | 已写（`place`）：先悬停、B 确认再放；转腕放置是第三期 |
+| `skills/block-verify/` | 放完后重新拍照定位，和目标比较位置、高度和角度（按 90° 对称），返回 PASS / FAIL / UNKNOWN | 无 | 不会 | 已写（`verify`）：真机由 B 在弹窗判 PASS / FAIL，模拟按真实位置判；视觉复检是第三期 |
+| `skills/block-status/` | 查已完成的步骤、各步复检结果、放行记录、当前允许的下一步，给模型做决策用 | 无 | 不会 | 已写（`start`、`status`、`up`、`down`、`retreat`、`resolve`、`reset`、`build --auto`） |
 
 兜底：`python -m harness.cli build --auto` 不经大模型，按固定顺序调用上面这些命令。
 

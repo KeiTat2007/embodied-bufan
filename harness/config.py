@@ -51,6 +51,23 @@ SPEC: Tuple[Param, ...] = (
     Param("board_fit.scale_tol_pct", "float", 0.5, 20, False, "%", "格子尺寸与边长的允许偏差"),
     Param("board_fit.ortho_tol_deg", "float", 0.5, 10, False, "度", "两轴偏离垂直的允许值"),
     Param("timing.seconds_per_block", "float", 10, 1800, True, "s", "每块耗时"),
+    # ---- 第二期：调用官方流程、抓放、复检、放行 ----
+    Param("official.timeout_quick_s", "float", 20, 600, False, "s", "detect、plan 的超时"),
+    Param("official.timeout_motion_s", "float", 30, 900, False, "s", "demo、tri、pre、retreat 的超时"),
+    Param("official.timeout_grasp_s", "float", 60, 1200, False, "s", "grasp 的超时"),
+    Param("official.timeout_place_s", "float", 60, 1200, False, "s", "place_block 的超时"),
+    Param("official.timeout_stack_s", "float", 60, 1200, False, "s", "up、down 的超时"),
+    Param("pick.height_tol_pct", "float", 5, 80, False, "%", "detect 测的高度和边长允许差多少"),
+    Param("pick.held_tol_mm", "float", 2, 30, False, "mm", "合爪后开度和边长允许差多少"),
+    Param("pick.tri_retries", "int", 0, 5, False, "次", "tri 门限不过时最多重拍几次"),
+    Param("pick.max_attempts", "int", 1, 5, False, "次", "同一个目标最多抓几次"),
+    Param("supply.board_margin_coarse_mm", "float", 0, 200, False, "mm", "按头部相机估计，取料点离底板边缘至少多远"),
+    Param("supply.board_margin_fine_mm", "float", 0, 100, False, "mm", "按 tri 实测，取料点离底板边缘至少多远"),
+    Param("placement.gap_mm", "float", -10, 15, False, "mm", "place_block 的释放间隙（--gap）"),
+    Param("placement.hover_confirm", "int", 0, 1, False, "", "1 = 放之前先悬停，人确认位置再放"),
+    Param("verify.pos_tol_mm", "float", 2, 40, False, "mm", "复检位置允许误差"),
+    Param("verify.yaw_tol_deg", "float", 1, 45, False, "度", "复检角度允许误差（按 90° 对称）"),
+    Param("approval.timeout_s", "float", 10, 3600, False, "s", "放行弹窗等多久没人点就算不放行"),
 )
 SPEC_BY_KEY: Dict[str, Param] = {p.key: p for p in SPEC}
 

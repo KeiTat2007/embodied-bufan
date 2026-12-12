@@ -1,9 +1,12 @@
 """命令行入口：python -m harness.cli <命令> ...
 
-命令（第一期，都不动机器人）：
+命令：
+  第一期（不动机器人）
   plan <布局.json>        检查布局并给出搭建计划
   board-fit <测点.json>   用 B 实测的测点拟合底板位置，保存 board_frame.json
   check-config            检查参数文件 config/tuning.yaml
+  第二期（搭建流程，见 cli_build.py）
+  doctor、start、status、observe、up、pick、place、verify、retreat、down、resolve、reset、build --auto
 
 输出：默认打印一个 JSON（给程序和模型读）；plan 加 --text 打印给人看的中文摘要。
 退出码：0 = 成功、没有错误；1 = 检查发现错误（看输出里的 issues）；2 = 输入读不了或参数文件有问题。
@@ -164,7 +167,7 @@ def cmd_check_config(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
 # ---------------- main ----------------
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m harness.cli", description="积木搭建 harness（第一期：不动机器人）")
+    p = argparse.ArgumentParser(prog="python -m harness.cli", description="积木搭建 harness")
     sub = p.add_subparsers(dest="command", required=True)
 
     pp = sub.add_parser("plan", help="检查布局并给出搭建计划")
@@ -189,6 +192,9 @@ def build_parser() -> argparse.ArgumentParser:
     pc = sub.add_parser("check-config", help="检查参数文件")
     pc.add_argument("--config", help="参数文件，默认 config/tuning.yaml")
     pc.set_defaults(func=cmd_check_config)
+
+    from . import cli_build          # 第二期：搭建流程的命令
+    cli_build.register(sub)
     return p
 
 
@@ -202,7 +208,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _emit({"ok": False, "error": "--edge-mm 应在 20–72 之间"})
         return EXIT_INPUT
     code, payload = args.func(args)
-    if getattr(args, "text", False):
+    if getattr(args, "text", False) and args.command == "status":
+        from .cli_build import render_status_text
+        print(render_status_text(payload))
+    elif getattr(args, "text", False):
         print(render_plan_text(payload) if "error" not in payload else f"输入有问题：{payload['error']}")
     else:
         _emit(payload)

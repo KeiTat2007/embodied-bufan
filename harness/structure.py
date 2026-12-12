@@ -333,6 +333,11 @@ class Structure:
                 codes.append("UNSTABLE_DURING_BUILD")
         return codes, fingers, new_unstable
 
+    def placement_codes(self, bid: str, placed: Sequence[str]) -> List[str]:
+        """现场用：已经放好 placed 时，现在放 bid 会有哪些顺序类问题（空列表 = 可以放）。"""
+        codes, _, _ = self._step_problems(self.by_id[bid], [p for p in placed if p != bid])
+        return [c for c in codes if c in ORDER_CODES]
+
     def evaluate_order(self, order: Sequence[str]) -> Tuple[List[StepReport], List[Issue]]:
         steps: List[StepReport] = []
         issues: List[Issue] = []

@@ -48,6 +48,10 @@ placement:
   error_mm: 8
   # 手指外侧再留的余量（毫米）。
   finger_clearance_mm: 3
+  # place_block 的释放间隙（毫米），传给官方 --gap。官方默认 4 mm；负值是"接触优先"。
+  gap_mm: 4
+  # 1 = 放之前先悬停在目标上方（官方 --hover-only），弹窗让人确认位置再放；0 = 直接放。
+  hover_confirm: 1
 
 reach:
   # 末端（tip）能稳定到达的最高高度（米，世界坐标）。来源：lite-grasp pipeline.py PRE_Z_MAX = 0.66。
@@ -69,3 +73,40 @@ board_fit:
 timing:
   # 每块从抓到放完大约多少秒。B 实测（清单表 C）后填，用来估总时间。
   seconds_per_block: null
+
+# ---------------- 第二期：真机动作 ----------------
+
+official:
+  # 调官方 run_grab_flow.sh 每一步最多等多久（秒）。超时**不会杀进程、不会重发**：
+  # 这一步记为"结果未知"，搭建被锁住，等人核实后用 resolve 解锁。
+  # 所以宁可设长一点。都是估计值，B 跑完第一次抓放（清单表 C）后按实测改。
+  timeout_quick_s: 120      # detect、plan（不动臂）
+  timeout_motion_s: 240     # demo、tri、pre、retreat
+  timeout_grasp_s: 480      # grasp（官方侧抓子进程自己就有 300 s 超时）
+  timeout_place_s: 420      # place_block
+  timeout_stack_s: 300      # up（起栈）、down（收工）
+
+pick:
+  # detect 测出的物体高度和积木边长最多差百分之几。头部相机测高会飘 3~4 cm（官方记录），所以放得宽。
+  height_tol_pct: 50
+  # 合爪后的开度应接近边长：差超过它就判"没夹好"（毫米）。
+  held_tol_mm: 8
+  # tri 门限不过时，最多换像素点重拍几次。再不过就收手。
+  tri_retries: 2
+  # 同一个目标最多抓几次（失败会先收手再重来）。
+  max_attempts: 2
+
+supply:
+  # 取料区的积木离底板边缘至少多远（毫米）。防止把已经搭上去的积木抓走。
+  # coarse 用头部相机的位置检查（官方说它偏 5~6 cm，所以要大）；fine 用 tri 实测的位置检查。
+  board_margin_coarse_mm: 60
+  board_margin_fine_mm: 15
+
+verify:
+  # 复检：位置误差（毫米）和角度误差（度，按 90° 对称）在这以内算 PASS。
+  pos_tol_mm: 10
+  yaw_tol_deg: 8
+
+approval:
+  # 放行弹窗多少秒没人点就算"不放行"。
+  timeout_s: 300
