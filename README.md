@@ -6,7 +6,7 @@ USTC Physical AI Open Hackathon 2026（2026-12-11 至 12-13，**12-13 上午 11:
 
 一句话概括：**主办方的大模型 API 负责想，PhysBrain 负责看，主控电脑负责动。** 运行时所有程序都在机器人主控电脑上，Windows 笔记本只用来写代码。
 
-> **方案变更（2026-12-12）**：大脑从 Windows 上的 Claude Code 改为主办方提供的大模型 API（参赛手册写明开放 DeepSeek API）。改完以后：
+> **方案变更（2026-12-12）**：大脑从 Windows 上的 Claude Code 改为主办方提供的大模型 API：中国移动 MoMA 平台（广州移动提供），OpenAI 兼容接口，可选 DeepSeek、GLM、Qwen、Kimi、MiniMax 等 18 个模型，key 每组一个。改完以后：
 > - 编排脚本、`lite_mcp_server` 和相机都在主控电脑上，运行时不再依赖 Windows 和主控之间的局域网连接；
 > - `lite_mcp_server` 只监听本机即可，不用开防火墙、不用 token，也避开了从局域网访问时的 `421 Invalid Host header`；
 > - Claude 当大脑留作升级项，进度够再做（见文末「以后：换 Claude 当大脑」）。
@@ -15,7 +15,7 @@ USTC Physical AI Open Hackathon 2026（2026-12-11 至 12-13，**12-13 上午 11:
 
 ```mermaid
 flowchart TB
-    api["☁️ 主办方大模型 API<br/>DeepSeek，经外网访问<br/><b>大脑：决定下一步做什么</b>"]
+    api["☁️ 主办方大模型 API<br/>中国移动 MoMA 平台，经外网访问<br/><b>大脑：决定下一步做什么</b>"]
 
     subgraph LAN["🏟️ 场馆局域网"]
         direction LR
@@ -42,7 +42,7 @@ flowchart TB
 | 机器 | 上面跑什么 | 要连哪里 | 谁管 |
 |---|---|---|---|
 | 机器人主控电脑 | Ubuntu 24.04、ROS2 Jazzy、`lite_mcp_server`、我们的编排脚本 | 外网（主办方 API）、PhysBrain、真机（CAN、USB） | 我们 |
-| 主办方大模型 API | DeepSeek 等模型 | 被主控电脑访问 | 主办方 |
+| 主办方大模型 API | DeepSeek、GLM、Qwen 等 18 个模型 | 被主控电脑访问 | 主办方 |
 | PhysBrain 服务器 | 视觉定位大模型（8B） | 被主控电脑访问 | 主办方 |
 | Windows 笔记本 | 写代码、查文档（可以用 Claude Code 辅助） | GitHub | 我们 |
 
@@ -82,7 +82,8 @@ flowchart TB
 
 | 名词 | 大白话 |
 |---|---|
-| 主办方 API | 主办方开放的大模型接口（手册写的是 DeepSeek API），我们拿它当大脑。按 OpenAI 兼容格式调用 |
+| 主办方 API | 主办方开放的大模型接口（中国移动 MoMA 平台），我们拿它当大脑。按 OpenAI 兼容格式调用，地址 `https://moma.cmecloud.cn/tokenplan/v1` |
+| DSH | DeepSeek Harness，主办方配套的智能体软件，类似 Claude Code。可以配上主办方 API 使用，主办方的 lite-grasp 抓取技能就是为它写的 |
 | 编排脚本 | 我们写的主程序：按固定流程问大脑、校验回答、调用技能、记录结果 |
 | 白名单 | 大脑能选的技能和参数范围。不在白名单里的回答，脚本一律不执行 |
 | MCP | 一种让程序调用工具的协议。`lite_mcp_server` 列出能调用的工具（比如 `move_pose_global`），技能按需调用 |
@@ -186,7 +187,7 @@ sequenceDiagram
 - **图像只在技能里流转。** 照片和坐标都在主控电脑上处理，大脑只收文字摘要，省时间也省流量。
 - **PhysBrain 只回答"在哪"。** 它不描述场景、不规划步骤、不输出动作。好处是每次结果都能用标注图核对。
 - **每一步都闭环核对。** 移动后看 `get_status`，抓取后看 `get_gripper_state` 的 `held`，动手前看标注图。
-- **换大脑不用改技能。** 编排脚本里调用大模型的地方只有一个函数，按 OpenAI 兼容格式发请求。以后换 Claude，或者换主办方的 dsh 智能体外壳，技能和校验都不用动。
+- **换大脑不用改技能。** 编排脚本里调用大模型的地方只有一个函数，按 OpenAI 兼容格式发请求，换模型只改一个环境变量。主办方 API 也能接进 DSH（配法见 [docs/最小验证.md](docs/最小验证.md) 附录），以后换 Claude 也一样，技能和校验都不用动。
 - **留有扩展口。** 如果主办方的策略注册表里有可用的策略（用 `list_policies()` 查），可以把某一步改成 `set_policy_prompt` + `set_active_policy` 交给策略执行，其余流程不变。
 
 ### 时间预算
@@ -202,7 +203,7 @@ sequenceDiagram
 
 ### 已知限制
 
-- 主办方 API 的模型能不能看图、一次多久、JSON 格式稳不稳，都要现场测。
+- 主办方的配置教程给 DeepSeek-V4-Flash 勾了图片输入，但各模型能力不同。能不能看图、一次多久、JSON 格式稳不稳，都用 `scripts/brain_smoke.py` 实测再定。
 - 布局坐标要变成机器人坐标，必须先量积木边长、标定底板到机器人基座的变换（见 [block-lab/README.md](block-lab/README.md)）。
 - PhysBrain 一次只认一个目标，只给点、不给框，不知道物体的大小和朝向。物体不在画面里时，它偶尔也会给出一个很自信的错点。
 - 返回的坐标对应发过去的那张图。头部原图长边 1280，直接发就行；缩过图要按比例乘回去。
@@ -220,7 +221,7 @@ sequenceDiagram
 | 步 | 验证什么 | 命令 |
 |---|---|---|
 | 0 | 准备：拉代码，在 `~/local_env.sh` 里写好 key | `git pull`、`source ~/local_env.sh` |
-| 1 | 大脑：通不通、会不会按格式回答、能不能看图 | `python3 scripts/brain_smoke.py ping`、`decide`、`image` |
+| 1 | 大脑：key 能不能用、通不通、会不会按格式回答、能不能看图，顺便挑模型 | `python3 scripts/brain_smoke.py models`、`ping`、`decide`、`image` |
 | 2 | 小脑：`motion_server` 正常 | `python3 scripts/robot_smoke.py probe` |
 | 3 | 眼睛：PhysBrain 能在真机照片里找到积木 | 主办方示例 `hackathon_probe.py` + `physbrain_probe.py` |
 | 4 | 手：一个关节转一下再回来（**会动**） | `python3 scripts/robot_smoke.py wiggle` |

@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """主办方大模型 API 当大脑的最小验证（只用 Python 标准库）。
 
-按 OpenAI 兼容的 /chat/completions 格式调用（DeepSeek 官方接口就是这个格式）。
-地址、模型名和 key 从环境变量读，本文件不含任何密钥：
-  BRAIN_BASE_URL  主办方给的接口地址，如 https://api.example.com/v1；写完整的 .../chat/completions 也行
-  BRAIN_MODEL     主办方给的模型名
-  BRAIN_API_KEY   主办方给的 key
+主办方的 API 是中国移动 MoMA 平台（广州移动提供），OpenAI 兼容的 /chat/completions 接口。
+地址和可用模型见主办方《合肥黑客松 CMCC-API DSH 配置文档》。本文件不含任何密钥：
+  BRAIN_API_KEY   必填。组长向主办方领取，每组一个
+  BRAIN_MODEL     可选，默认 DeepSeek-V4-Flash；命令行 --model 优先
+  BRAIN_BASE_URL  可选，默认 https://moma.cmecloud.cn/tokenplan/v1
 
 用法：
+  python3 scripts/brain_smoke.py models    # key 能不能用、有哪些模型
   python3 scripts/brain_smoke.py ping      # 通不通、一次多久
   python3 scripts/brain_smoke.py decide    # 用 block-lab 示例布局考 4 道"下一步放哪块"，自动判对错
   python3 scripts/brain_smoke.py image     # 能不能看图（决定大脑能否直接看相机图）
   python3 scripts/brain_smoke.py act "左肘转 0.1 弧度再回来"             # 大脑选动作，只打印，不动
   python3 scripts/brain_smoke.py act "左肘转 0.1 弧度再回来" --execute   # 校验通过、现场确认后才让真机动
+  python3 scripts/brain_smoke.py decide --model GLM-5.3-Flash             # 换个模型比一比
 """
 import argparse
 import base64
@@ -30,26 +32,29 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = os.path.join(os.path.dirname(HERE), "block-lab", "block-layout.example.json")
 
+DEFAULT_BASE_URL = "https://moma.cmecloud.cn/tokenplan/v1"   # 主办方配置文档给的 Base URL
+DEFAULT_MODEL = "DeepSeek-V4-Flash"                          # 配置文档示例里的模型
+
 HINTS = {
     401: "key 不对，或者没带上。检查 BRAIN_API_KEY",
     403: "key 没有这个模型的权限，或者额度用完了",
-    404: "地址或模型名不对。检查 BRAIN_BASE_URL 是否少了 /v1，BRAIN_MODEL 是否拼错",
+    404: "地址或模型名不对。先跑 models 看可用模型，模型名要一字不差（含 Qwen/ 这类前缀）",
     429: "被限流或额度不足，等一会儿再试",
 }
 
 
 # ---------------------------------------------------------------- 调接口
-def config():
-    base = os.environ.get("BRAIN_BASE_URL", "").strip()
-    model = os.environ.get("BRAIN_MODEL", "").strip()
+def config(opts):
+    base = (os.environ.get("BRAIN_BASE_URL") or DEFAULT_BASE_URL).strip().rstrip("/")
+    if base.endswith("/chat/completions"):
+        base = base[: -len("/chat/completions")]
+    model = (opts.model or os.environ.get("BRAIN_MODEL") or DEFAULT_MODEL).strip()
     key = os.environ.get("BRAIN_API_KEY", "").strip()
-    missing = [n for n, v in [("BRAIN_BASE_URL", base), ("BRAIN_MODEL", model), ("BRAIN_API_KEY", key)] if not v]
-    if missing:
-        sys.exit("缺少环境变量 " + "、".join(missing) + "。写进 ~/local_env.sh，再执行 source ~/local_env.sh")
-    url = base.rstrip("/")
-    if not url.endswith("/chat/completions"):
-        url += "/chat/completions"
-    return url, model, key
+    if not key:
+        sys.exit("缺少环境变量 BRAIN_API_KEY（组长向主办方领取）。\n"
+                 "  主控电脑：写进 ~/local_env.sh，再执行 source ~/local_env.sh\n"
+                 '  Windows PowerShell：$env:BRAIN_API_KEY = Read-Host "key"')
+    return base, model, key
 
 
 def _mask(text, key):
@@ -59,30 +64,43 @@ def _mask(text, key):
     return re.sub(r"sk-[A-Za-z0-9_\-]{4,}", "sk-<已遮蔽>", text)
 
 
-def chat(messages, opts):
-    """发一次对话，返回 (回复正文, 耗时秒)。失败抛 RuntimeError，信息里不带 key。"""
-    url, model, key = config()
-    body = {"model": model, "messages": messages, "temperature": 0,
-            "max_tokens": opts.max_tokens, "stream": False}
-    req = urllib.request.Request(url, json.dumps(body).encode(), method="POST", headers={
+def _request(url, key, body=None, timeout=60):
+    """GET（body 为 None）或 POST JSON，返回解析后的 JSON。失败抛 RuntimeError，信息里不带 key。"""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data, method="GET" if body is None else "POST", headers={
         "Content-Type": "application/json", "Authorization": "Bearer " + key})
-    t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=opts.timeout) as r:
-            data = json.loads(r.read().decode("utf-8", "replace"))
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         detail = _mask(e.read().decode("utf-8", "replace")[:400], key)
         hint = HINTS.get(e.code, "")
         raise RuntimeError(f"HTTP {e.code}：{detail}" + (f"\n提示：{hint}" if hint else "")) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise RuntimeError(f"连不上 {urllib.parse.urlsplit(url).netloc}：{e}") from None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise RuntimeError("返回的不是 JSON：" + _mask(raw[:300], key)) from None
+
+
+def chat(messages, opts):
+    """发一次对话，返回 (回复正文, 耗时秒)。"""
+    base, model, key = config(opts)
+    body = {"model": model, "messages": messages, "temperature": 0,
+            "max_tokens": opts.max_tokens, "stream": False}
+    if opts.reasoning:
+        body["reasoning_effort"] = opts.reasoning   # 对应 DSH 里的"推理等级"
+    t0 = time.time()
+    data = _request(base + "/chat/completions", key, body, opts.timeout)
     dt = time.time() - t0
     try:
-        text = data["choices"][0]["message"].get("content") or ""
+        choice = data["choices"][0]
+        text = choice["message"].get("content") or ""
     except (KeyError, IndexError, TypeError, AttributeError):
         raise RuntimeError("返回的不是 OpenAI 兼容格式：" + _mask(json.dumps(data, ensure_ascii=False)[:300], key)) from None
-    if "<think>" in text and "</think>" not in text:
-        raise RuntimeError("推理模型的思考过程被截断了。加大 --max-tokens，或者换非推理模型")
+    if ("<think>" in text and "</think>" not in text) or (not text.strip() and choice.get("finish_reason") == "length"):
+        raise RuntimeError("模型还在思考就用完了 token 上限。加大 --max-tokens，或者加 --reasoning low")
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # 有的推理模型把思考过程写在正文里
     return text, dt
 
@@ -114,10 +132,30 @@ def extract_json(text):
     raise ValueError("回复里没有完整的 JSON 对象")
 
 
-# ---------------------------------------------------------------- ping
+# ---------------------------------------------------------------- models / ping
+def cmd_models(opts):
+    base, model, key = config(opts)
+    try:
+        data = _request(base + "/models", key, timeout=opts.timeout)
+    except RuntimeError as e:
+        if str(e).startswith("HTTP 404"):
+            print("这个接口不提供模型列表。直接用主办方文档里的模型名，跑 ping 验证 key。")
+            return 0
+        raise
+    ids = sorted(str(m.get("id", "?")) for m in data.get("data", []) if isinstance(m, dict))
+    print(f"接口：{urllib.parse.urlsplit(base).netloc}   key 可用，共 {len(ids)} 个模型（* 是当前模型）：")
+    for i in ids:
+        print(("  * " if i == model else "    ") + i)
+    if model not in ids:
+        print(f"注意：当前模型 {model} 不在列表里。检查 BRAIN_MODEL 或 --model，名字要一字不差")
+        return 1
+    return 0
+
+
 def cmd_ping(opts):
-    url, model, _ = config()
-    print(f"接口：{urllib.parse.urlsplit(url).netloc}   模型：{model}")
+    base, model, _ = config(opts)
+    print(f"接口：{urllib.parse.urlsplit(base).netloc}   模型：{model}"
+          + (f"   推理等级：{opts.reasoning}" if opts.reasoning else ""))
     text, dt = chat([{"role": "user", "content": "只回复两个字：收到"}], opts)
     print(f"回复（{dt:.1f} s）：{text}")
     return 0
@@ -142,6 +180,7 @@ def legal_next(layout, placed):
 
 
 def cmd_decide(opts):
+    _, model, _ = config(opts)
     with open(LAYOUT, encoding="utf-8") as f:
         layout = json.load(f)
     order = [s["color"] for s in sorted(layout["steps"], key=lambda s: s["step"])]
@@ -166,7 +205,8 @@ def cmd_decide(opts):
         passed += ok
         print(f"{'通过  ' if ok else '不通过'} 已放好={placed}  应答={expect}  耗时={dt:.1f} s")
         print(f"        回复：{text[:200]}")
-    print(f"\n结果：{passed}/{len(cases)} 通过，平均每次 {sum(times) / len(times):.1f} s，最慢 {max(times):.1f} s")
+    print(f"\n结果（{model}）：{passed}/{len(cases)} 通过，"
+          f"平均每次 {sum(times) / len(times):.1f} s，最慢 {max(times):.1f} s")
     return 0 if passed == len(cases) else 1
 
 
@@ -183,6 +223,7 @@ def two_color_png(w=256, h=128):
 
 
 def cmd_image(opts):
+    _, model, _ = config(opts)
     b64 = base64.b64encode(two_color_png()).decode()
     msg = [{"role": "user", "content": [
         {"type": "text", "text": '这张图分成左右两半。左半边和右半边分别是什么颜色？'
@@ -193,7 +234,7 @@ def cmd_image(opts):
         text, dt = chat(msg, opts)
     except RuntimeError as e:
         if str(e).startswith("HTTP 4"):
-            print(f"接口拒绝了图片：{e}\n结论：不能看图。大脑只吃文字，看图全靠 PhysBrain。")
+            print(f"接口拒绝了图片：{e}\n结论（{model}）：不能看图。大脑只吃文字，看图全靠 PhysBrain。")
             return 1
         raise
     print(f"回复（{dt:.1f} s）：{text}")
@@ -204,9 +245,9 @@ def cmd_image(opts):
     left_ok = any(k in str(d.get("left", "")).lower() for k in ("蓝", "blue"))
     right_ok = any(k in str(d.get("right", "")).lower() for k in ("黄", "yellow"))
     if left_ok and right_ok:
-        print("结论：能看图（左蓝右黄都答对）。可以让大脑复核 PhysBrain 的标注图。")
+        print(f"结论（{model}）：能看图（左蓝右黄都答对）。可以让大脑复核 PhysBrain 的标注图。")
         return 0
-    print("结论：答错了，按不能看图处理。大脑只吃文字，看图全靠 PhysBrain。")
+    print(f"结论（{model}）：答错了，按不能看图处理。大脑只吃文字，看图全靠 PhysBrain。")
     return 1
 
 
@@ -273,13 +314,17 @@ def cmd_act(opts):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["ping", "decide", "image", "act"])
+    ap.add_argument("cmd", choices=["models", "ping", "decide", "image", "act"])
     ap.add_argument("text", nargs="?", help="act 用：一句话指令")
+    ap.add_argument("--model", help=f"临时换模型，优先于环境变量 BRAIN_MODEL（默认 {DEFAULT_MODEL}）")
+    ap.add_argument("--reasoning", choices=["low", "medium", "high"],
+                    help="推理等级，对应 DSH 里的同名设置；不加就用接口默认")
     ap.add_argument("--execute", action="store_true", help="act 用：校验通过、现场确认后真的让机器人动")
     ap.add_argument("--timeout", type=float, default=60, help="单次请求超时（秒），默认 60")
-    ap.add_argument("--max-tokens", type=int, default=1024, help="单次回复的 token 上限，默认 1024")
+    ap.add_argument("--max-tokens", type=int, default=2048, help="单次回复的 token 上限，默认 2048")
     opts = ap.parse_args()
-    handler = {"ping": cmd_ping, "decide": cmd_decide, "image": cmd_image, "act": cmd_act}[opts.cmd]
+    handler = {"models": cmd_models, "ping": cmd_ping, "decide": cmd_decide,
+               "image": cmd_image, "act": cmd_act}[opts.cmd]
     try:
         sys.exit(handler(opts))
     except RuntimeError as e:
