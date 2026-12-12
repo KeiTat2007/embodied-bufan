@@ -222,7 +222,7 @@ sequenceDiagram
 |---|---|---|
 | 主办方 API（大脑）和 PhysBrain（眼睛） | [docs/最小验证.md](docs/最小验证.md) 第 0–2 步：`scripts/brain_smoke.py` 和主办方的只读示例 | 不动 |
 | 布局能不能搭、按什么顺序搭 | `python3 -m harness.cli plan <布局> --text`，见 [harness/README.md](harness/README.md) | 不动 |
-| 真机抓放 | 主办方 lite-grasp 的官方流程：`preflight.sh ensure`，再用 DSH 抓一块积木、`place_block` 摞上去，收工用 `down`。步骤见 [docs/最小验证.md](docs/最小验证.md)「上真机：走官方流程」 | **会动** |
+| 真机抓放 | 主办方 lite-grasp 的官方流程：`preflight.sh ensure`，再用 DSH 抓一块积木、`place_block` 摞上去，收工用 `down`。步骤见 [docs/最小验证.md](docs/最小验证.md)「上真机：走官方流程」；抓取或放置偏了，按 [docs/抓放误差排查与修正.md](docs/抓放误差排查与修正.md) 排查 | **会动** |
 | 按布局搭积木（官方流程跑通之后） | 先在模拟里演练：`python3 -m harness.cli start <布局> --sim`、`build --auto`；真机用 `start <布局> --live`，再按 `status` 的 `next` 一步步 `pick`、`place`、`verify`，每个动作 B 在弹窗里放行。见 [harness/README.md](harness/README.md)「第二期」和 [skills/](skills/) | 模拟不动；真机**会动** |
 
 旧版"最小验证"里手动起 `motion_server`、`robot_smoke.py wiggle`、`brain_smoke.py act --execute` 这三步已经删了：lite-grasp 会自己起控制栈，再手动起一份会和它冲突。
@@ -264,14 +264,19 @@ sequenceDiagram
 
 ## 主控电脑：MCP 服务
 
-**平时不用手动启动。** 主办方 lite-grasp 的 `up` 会自己用 `ros2 run` 起 `motion_server`（只监听本机 `127.0.0.1:8765`），收工用它的 `down`。再手动 `ros2 launch` 一份，就可能同时有两个 `motion_server` 往机械臂发指令，互相覆盖。
+**平时不用手动启动。** 主办方 lite-grasp 的 `up` 会自己起运动服务，收工用它的 `down`。起哪一个看入口：
+
+- 用 `run_grab_flow.sh`（官方 SKILL.md 的标准入口；环境变量 `LITE_MOTION_PORT` 不设时就是这种）：起的是旧的 `motion_service`，监听本机 TCP 5599，**8765 上没有服务**。
+- 走 MCP 入口 `scripts/agent_mcp.sh`（或设了 `LITE_MOTION_PORT=mcp`）：用 `ros2 run` 起 `motion_server`，只监听本机 `127.0.0.1:8765`。
+
+这两个同一时间只能有一个在跑。再手动 `ros2 launch` 一份 `motion_server`，就会有两个进程同时往机械臂发目标、互相覆盖（官方记录过指令走 60 mm、实际只走 0.2 mm）。查当前是哪个在跑：`LITE_WS=<主办方仓库>/lite_ws bash <lite-grasp>/scripts/switch_motion_port.sh status`。
 
 只有不用 lite-grasp、单独调试 MCP 时才手动起，而且先确认 lite-grasp 的栈没在跑：
 
 ```bash
 cd ~/ws/lite_hackthon_repo
 source tools/env.sh                 # DDS 域由 select_domain.sh 设定，不要自己 export ROS_DOMAIN_ID
-ros2 node list                      # 先确认没有残留的同名节点，也没有 lite-grasp 起的 motion_server
+ros2 node list                      # 先确认没有残留的同名节点，也没有 lite-grasp 起的运动服务（motion_service 或 motion_server）
 ros2 launch lite_mcp_server motion_server.launch.py   # 默认只监听本机 127.0.0.1:8765，不需要 token
 ```
 
