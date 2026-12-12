@@ -1,329 +1,70 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>搭搭 · 3D 积木工作台</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#192340;font:15px "Microsoft YaHei",sans-serif}button{border:1px solid #e0e4ee;background:white;color:inherit;font:inherit;font-size:14px;font-weight:600;border-radius:10px;padding:10px 15px;cursor:pointer}button:hover:not(:disabled),button.active{color:#4845e6;border-color:#acaaff;background:#f2f2ff}button:disabled{opacity:.4;cursor:default}
-header,.row,nav,.tools,.step,.status{display:flex;align-items:center;gap:10px}header,.row{justify-content:space-between}header{height:76px;padding:0 4vw;background:white;border-bottom:1px solid #e6e9f1}strong{font-size:22px}small,.muted{color:#63708a;font-size:13px}header small{margin-left:4px;letter-spacing:2px;font:bold 12px Arial;color:#5851e2}
-main{display:grid;grid-template-columns:minmax(0,1fr) 324px;gap:22px;margin:24px auto;padding:0 3vw;max-width:1600px}
-section,aside{border-radius:22px;overflow:hidden;border:1px solid #e3e6ef;background:white}
-section{position:relative;height:clamp(610px,calc(100dvh - 126px),1020px);background:radial-gradient(#ccd3e2 0.85px,transparent 1px) 0 0/19px 19px,linear-gradient(145deg,#f2f5ff,#e8eef9)}
-h1,h2,p{margin:0}h1{font-size:23px;margin-bottom:7px}h2{font-size:19px}section .row{position:absolute;top:24px;left:26px;right:26px;align-items:start;pointer-events:none}.tools{pointer-events:auto;gap:6px}.tools button{font-size:18px;padding:7px 12px}.tools #topview{font-size:13px;height:39px}
-#board{width:100%;height:100%;touch-action:none;user-select:none;display:block}#board text{pointer-events:none}#board [data-id]{cursor:grab}#board [data-cell]{cursor:pointer}#board.drag{cursor:grabbing}
-#hint{position:absolute;bottom:21px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;background:#202b49;color:#fff;font-size:13px;padding:11px 18px;border-radius:24px;pointer-events:none;text-align:center}
-aside{padding:24px;display:flex;flex-direction:column;gap:16px}.tag{background:#f0efff;color:#574cd6;border-radius:6px;padding:5px 9px;font-size:12px;font-weight:bold}
-.step{width:100%;text-align:left;border:1px solid #e8ebf2;padding:12px 10px;margin-bottom:8px;gap:9px}.step span{margin-left:auto;color:#66718b;font-weight:400;font-size:13px}.step b{color:#818ca5;font:12px monospace}.step svg{width:30px}
-.status{font-size:13px;font-weight:bold}.dot{width:8px;height:8px;background:#e3a130;border-radius:50%}.foot{margin-top:auto;border-top:1px solid #eee;padding-top:18px}.foot p{line-height:1.7;margin:8px 0 14px}#save{background:#514ae8;color:white;width:100%;padding:14px;border:0;font-size:15px}#save:hover{background:#3931c7}#play{width:100%}
-@media(max-width:940px){main{grid-template-columns:1fr}section{height:68vh;min-height:515px}#steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:6px}.step{margin:0}}
-@media(max-width:580px){header{height:64px}header small{display:none}main{margin:12px auto;gap:12px}h1{font-size:18px}section .row{left:14px;right:14px;top:16px}.tools button{padding:7px 9px}aside{padding:18px}section{height:60svh;min-height:425px}#hint{font-size:12px;padding:9px 12px}}
-aside{gap:11px;padding:20px}.step{padding:8px;margin-bottom:5px}#yaw{min-width:0;flex:1;accent-color:#514ae8}#minus,#plus{padding:7px 9px}label{font-size:13px;color:#59667e}.foot p{font-size:12px}#board [data-id]{cursor:grab}
-@media(max-width:580px){header button{padding:8px 6px;font-size:12px}nav{gap:4px}header strong{font-size:16px}header svg{width:24px}header{padding:0 8px}section .muted{font-size:11px}section .tools{gap:3px}}
-@media(max-width:940px){#steps{order:2}#play{order:3}.foot{order:4}aside>p{display:none}aside{padding:12px 16px;gap:8px}#steps .step{padding:5px}#steps{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.step b{display:none}.step svg{width:20px}.step{gap:4px}.step span{font-size:11px}}
-#board,#board [data-cell]{cursor:grab}
-#board.drag,#board.drag *{cursor:grabbing}
-.tools #home{font-size:13px;height:39px}
-@media(max-width:410px){section .tools button{padding:6px 7px}section .muted{display:none}}
-</style>
-<header><nav><svg width="36" height="38" viewBox="0 0 36 38"><path fill="#766aff" d="M18 0 35 9 18 18 1 9Z"/><path fill="#5043e0" d="M1 11 17 20V38L1 29Z"/><path fill="#322b95" d="M35 11 19 20V38L35 29Z"/></svg><strong>搭搭</strong><small>BLOCK LAB</small></nav>
-<nav><button id="undo" disabled>↶ 撤销</button><button id="redo">↷ 重做</button><button id="spread">摊开</button><button id="reset">照片示例</button></nav></header>
-<main><section>
-<svg id="board" aria-label="可拖放的三维积木底板"></svg>
-<div class="row"><div><h1>自由搭建</h1><p class="muted">自由移动 · 旋转 · 跨块搭桥</p></div>
-<div class="tools"><button id="left" aria-label="向左旋转">↶</button><button id="right" aria-label="向右旋转">↷</button><button id="topview">俯视</button><button id="home" title="回到默认视角">回正</button></div></div>
-<div id="hint" role="status"></div>
-</section>
-<aside><div class="row"><h2>搭建顺序</h2><span class="tag" id="count"></span></div>
-<p class="muted">点击选中，拖动到目标位置</p>
-<div id="steps"></div>
-<div class="row"><b id="rot"></b><label><input type="checkbox" id="snap" checked>辅助对齐</label></div>
-<div class="row"><button id="minus">−15°</button><input id="yaw" aria-label="积木角度" type="range" min="-180" max="179"><button id="plus">+15°</button></div>
-<button id="play">▷　逐步预览</button>
-<div class="foot"><div class="status"><i class="dot"></i>离线设计 · 未连接机器人</div>
-<p class="muted">导出五块积木的中心位置、层数与角度。仅作几何检查，实物稳定性需验证。</p>
-<button id="save">导出搭建方案　↓</button></div>
-</aside></main>
-<script>
-'use strict';
-const $=id=>document.getElementById(id), board=$('board');
-const colors=[
- ['white','白','#ffffff','#e3e9f1','#bcc7d8'],
- ['yellow','黄','#ffe37b','#ffc438','#e99514'],
- ['red','红','#ff8275','#ff5148','#d83736'],
- ['green','绿','#71e6bf','#28c597','#159978'],
- ['black','黑','#444956','#282d39','#131721']];
-const initial=[[.87,2.85,0,4],[.68,2.71,1,-27],[2.96,1.84,1,14],[2.36,1.82,0,-6],[3.58,1.86,0,3]];
-const spread=[[.3,1.2,0,0],[2,1.2,0,0],[3.7,1.2,0,0],[1.35,2.9,0,0],[2.65,2.9,0,0]];
-let blocks=initial,history=[],future=[],selected=2,drag=null,hover=null,angle=0,topDown=false,preview=null,timer;
-let w,h,s,ca,sa,tilt,rise,centerY;
-const defaultPitch=Math.asin(.57);
-let pitch=defaultPitch,orbit=null;
-const msg=t=>$('hint').textContent=t||'拖空白处转视角 · 拖积木移动或堆叠';
-const order=()=>[0,1,2,3,4].sort((a,b)=>blocks[a][2]-blocks[b][2]);
-const label=([x,y,z,a])=>'第 '+(z+1)+' 层　'+a+'°';
-const rad=a=>a*Math.PI/180;
-const cross=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x);
-function corners([x,y,z,a],d=.5){
- const c=Math.cos(rad(a)),t=Math.sin(rad(a));
- return [[-d,-d],[d,-d],[d,d],[-d,d]].map(([u,v])=>[x+c*u-t*v,y+t*u+c*v]);
-}
-// Clip the footprint against each support and test the center against their convex hull.
-function contact(p,q){
- let poly=corners(p),clip=corners(q);
- for(let i=0;i<4&&poly.length;i++){
-  const side=r=>cross(clip[i],clip[(i+1)%4],r);
-  let out=[];
-  poly.forEach((a,j)=>{
-   const b=poly[(j+1)%poly.length],u=side(a),v=side(b);
-   if(u>=0)out.push(a);
-   if((u>=0)!=(v>=0))out.push(a.map((x,k)=>x+(b[k]-x)*u/(u-v)));
-  });
-  poly=out;
- }
- const area=poly.reduce((sum,a,i)=>sum+cross([0,0],a,poly[(i+1)%poly.length]),0);
- return area>1e-7?poly:[];
-}
-function supported(p,below){
- const pts=below.flatMap(q=>contact(p,q)).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
- function chain(list){
-  let h=[];
-  for(let x of list){
-   while(h.length>1&&cross(h.at(-2),h.at(-1),x)<=1e-8)h.pop();
-   h.push(x);
-  }
-  return h.slice(0,-1);
- }
- const hull=chain(pts).concat(chain([...pts].reverse()));
- return hull.length>=3&&hull.every((a,i)=>{
-  let b=hull[(i+1)%hull.length];
-  return cross(a,b,p)>.025*Math.hypot(b[0]-a[0],b[1]-a[1]);
- });
-}
-function valid(layout){
- return layout.every(p=>corners(p).every(pt=>pt.every(v=>v>=-.500001&&v<=4.500001))&&
-  !layout.some(q=>q!==p&&q[2]===p[2]&&contact(p,q).length)&&
-  (!p[2]||supported(p,layout.filter(q=>q[2]===p[2]-1))));
-}
-const changed=p=>blocks.map((q,i)=>i===selected?p:q);
-const fits=p=>valid(changed(p));
-const round=v=>Math.round(v*10000)/10000;
-function bounded([x,y,z,a]){
- const d=(Math.abs(Math.cos(rad(a)))+Math.abs(Math.sin(rad(a))))/2;
- const clamp=v=>Math.min(4.5-d,Math.max(d-.5,v));
- return [clamp(round(x)),clamp(round(y)),z,a];
-}
-function project(x,y,z){
- x-=2;y-=2;
- return [w/2+s*(x*ca-y*sa),centerY+s*((x*sa+y*ca)*tilt-z*rise)];
-}
-function polygon(points,fill,stroke=fill,width=1){
- return '<polygon points="'+points.join(' ')+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+width+'" stroke-linejoin="round"/>';
-}
-function square(x,y,z,d){return [[-d,-d],[d,-d],[d,d],[-d,d]].map(([i,j])=>project(x+i,y+j,z))}
-function solid(x,y,z,d,height,palette,outline=false,yaw=0){
- const pts=corners([x,y,z,yaw],d),a=pts.map(([u,v])=>project(u,v,z)),b=pts.map(([u,v])=>project(u,v,z+height));
- let result='';
- for(let i=0;i<4;i++){
-  let j=(i+1)%4;
-  if(a[i][0]>a[j][0]+.001)result+=polygon([a[i],a[j],b[j],b[i]],palette[(a[i][0]+a[j][0])/2<project(x,y,z)[0]?1:2]);
- }
- return result+polygon(b,palette[0],outline?'#372bb4':palette[0]==='#ffffff'?'#98a7bc':palette[0],outline?3:1);
-}
-function render(){
- w=board.clientWidth;h=board.clientHeight;
- const a=topDown?0:angle+.59;
- ca=Math.cos(a);sa=Math.sin(a);tilt=topDown?1:Math.sin(pitch);rise=topDown?0:Math.cos(pitch);
- const edge=2.63*(Math.abs(ca)+Math.abs(sa));
- const back=Math.max(edge*tilt,...blocks.map(([x,y,z])=>(z+1)*rise+((2-x)*sa+(2-y)*ca+.71)*tilt));
- const front=edge*tilt+.24*rise;
- s=Math.min((w-36)/(2*edge+.45),(h-155)/(back+front),(h-128)/5.5);
- centerY=Math.min(h-70-front*s,Math.max(h*.54,85+back*s));
- let html='<defs><filter id="shadow" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="12"/></filter></defs>';
- html+='<g filter="url(#shadow)" opacity=".24">'+polygon(square(0+2,2,-.5,2.57),'#455786')+'</g>';
- html+=solid(2,2,-.24,2.63,.24,['#d6deef','#b7c6e1','#9aaccd']);
- html+='<g data-cell="floor">'+polygon(square(2,2,0,2.57),'#f8faff','#e5ebf7')+'</g>';
- for(let x=0;x<5;x++)for(let y=0;y<5;y++){
-  const [u,v]=project(x,y,0);
-  html+='<circle cx="'+u+'" cy="'+v+'" r="1.9" fill="#d8e0ee" pointer-events="none"/>';
- }
- let ids=order().slice(0,preview??5).filter(i=>!hover||i!==drag?.id);
- for(let i of ids){
-  let [x,y,z]=blocks[i];
-  if(!z)html+='<g pointer-events="none">'+polygon(corners(blocks[i],.515).map(([u,v])=>project(u,v,0)),'#dbe2ef')+'</g>';
- }
- const depth=([x,y,z])=>x*sa+y*ca+z*10;
- let objects=ids.map(i=>[i,blocks[i]]);
- if(drag&&hover)objects.push([drag.id,hover]);
- objects.sort((a,b)=>depth(a[1])-depth(b[1]));
- for(let [i,[x,y,z,yaw]] of objects){
-  let ghost=!!hover&&drag?.id===i;
-  html+='<g data-id="'+i+'" data-cell="'+x+','+y+'" '+(ghost?'pointer-events="none" opacity=".58"':'')+'>'+solid(x,y,z,.496,.995,colors[i].slice(2),selected===i,yaw)+'</g>';
- }
- board.innerHTML=html;
-}
-function refresh(){
- render();
- $('redo').disabled=!future.length||preview!==null;
- $('rot').textContent=colors[selected][1]+'色旋转 · '+blocks[selected][3]+'°';
- $('yaw').value=blocks[selected][3];
- for(let id of ['yaw','minus','plus'])$(id).disabled=preview!==null;
- $('steps').innerHTML=order().map((i,n)=>{
-  let [,name,t,l,r]=colors[i];
-  return '<button data-index="'+i+'" class="step '+(selected===i?'active':'')+'" '+(preview!==null?'disabled':'')+'><b>0'+(n+1)+'</b><svg viewBox="0 0 30 32" stroke="#66718b" stroke-opacity=".38" stroke-width=".7"><path fill="'+t+'" d="M15 0 30 8 15 16 0 8Z"/><path fill="'+l+'" d="M0 8 15 16V32L0 24Z"/><path fill="'+r+'" d="M30 8 15 16V32L30 24Z"/></svg>'+name+'色<span>'+label(blocks[i])+'</span></button>';
- }).join('');
- $('count').textContent='5 块 · '+(1+Math.max(...blocks.map(b=>b[2])))+' 层';
- $('undo').disabled=!history.length||preview!==null;
- $('play').textContent=preview===null?'▷　逐步预览':'■　停止预览';
-}
-let rotating=false;
-function commit(next){
- if(JSON.stringify(next)!==JSON.stringify(blocks)){
-  if(!rotating||rotating==='start')history.push(blocks);
-  if(rotating)rotating=true;
-  future=[];blocks=next;
- }
- refresh();
-}
-function select(i){
- selected=i;refresh();msg(colors[i][1]+'色已选中 · 拖动移动，滑杆旋转，方向键微调');
-}
-function adjust(dx,dy,da){
- if(selected===null||preview!==null||drag)return;
- let [x,y,z,a]=blocks[selected];
- let p=bounded([x+dx*ca+dy*sa,y-dx*sa+dy*ca,z,((a+da+540)%360)-180]);
- if(fits(p)){commit(changed(p));msg(colors[selected][1]+'色 · '+label(p))}
- else{refresh();msg('位置冲突或支撑不足，请先调整相邻积木')}
-}
-function landing(e){
- const r=board.getBoundingClientRect(),u=(e.clientX-r.left-w/2)/s,v=(e.clientY-r.top-centerY)/s;
- const a=blocks[selected][3],others=blocks.filter((_,i)=>i!==selected);
- if(Math.abs(u)>4.2||Math.abs(v)>5.5)return null;
- // Intersect the pointer ray with the exposed placement planes, highest first.
- for(let z=Math.max(...others.map(b=>b[2]))+1;z>=0;z--){
-  let depth=(v+z*rise)/tilt,x=2+ca*u+sa*depth,y=2-sa*u+ca*depth;
-  if(x<-.52||x>4.52||y<-.52||y>4.52)continue;
-  let bases=others.filter(p=>p[2]===z-1);
-  const anchors=bases.map(p=>p.slice(0,2));
-  for(let i=0;i<bases.length;i++)for(let j=0;j<i;j++){
-   const l=bases[i],b=bases[j];
-   if(Math.hypot(l[0]-b[0],l[1]-b[1])<1.86)anchors.push([(l[0]+b[0])/2,(l[1]+b[1])/2]);
-  }
-  if(!e.shiftKey&&$('snap').checked){
-   const near=anchors.find(([i,j])=>Math.hypot(i-x,j-y)<.135);
-   if(near)[x,y]=near;
-  }
-  let p=bounded([x,y,z,a]);
-  if(fits(p))return p;
-  if(!z){
-   for(let k=1;k<=10;k++)for(let j=0;j<24;j++){
-    let q=bounded([x+.055*k*Math.cos(j*Math.PI/12),y+.055*k*Math.sin(j*Math.PI/12),0,a]);
-    if(fits(q))return q;
-   }
-  }
- }
- return null;
-}
-board.oncontextmenu=e=>e.preventDefault();
-board.onpointerdown=e=>{
- if(orbit||drag||![0,2].includes(e.button))return;
- const el=e.target.closest('[data-id]');
- if(!el||e.button===2||preview!==null){
-  orbit={p:e.pointerId,x:e.clientX,y:e.clientY,start:topDown?-.59:angle,
-   pitch:topDown?Math.PI/2:pitch,tap:e.button===0&&!el&&preview===null&&!!e.target.closest('[data-cell]')};
-  board.setPointerCapture(e.pointerId);
-  return;
- }
- const id=Number(el.dataset.id);select(id);
- drag={id,p:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
- board.setPointerCapture(e.pointerId);
-};
-board.onpointermove=e=>{
- if(orbit&&orbit.p===e.pointerId){
-  const dx=e.clientX-orbit.x,dy=e.clientY-orbit.y;
-  if(!orbit.moved&&Math.hypot(dx,dy)<5)return;
-  orbit.moved=true;board.classList.add('drag');
-  topDown=false;$('topview').textContent='俯视';
-  angle=orbit.start-dx*2*Math.PI/Math.max(480,w);
-  pitch=Math.max(rad(9),Math.min(Math.PI/2,orbit.pitch+dy*Math.PI/h));
-  render();msg('左右环绕 · 上下俯仰 '+Math.round(pitch*180/Math.PI)+'°');
-  return;
- }
- if(!drag||drag.p!==e.pointerId)return;
- if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
- drag.moved=true;board.classList.add('drag');
- hover=landing(e);render();
- if(hover){
-  const n=blocks.filter((p,i)=>i!==selected&&p[2]===hover[2]-1&&contact(p,hover).length).length;
-  msg((n>1?'跨块搭桥 · ':'')+label(hover)+' · 松手放置');
- }else msg('无法放置，请检查上方积木或支撑位置');
-};
-board.onpointerup=e=>{
- if(orbit&&orbit.p===e.pointerId){
-  const o=orbit;orbit=null;board.classList.remove('drag');
-  if(o.tap&&!o.moved&&preview===null&&Math.hypot(e.clientX-o.x,e.clientY-o.y)<5){
-   const p=landing(e);
-   if(p){commit(changed(p));msg(label(p))}else msg('此处放不下，试试另一处');
-  }else if(o.moved)msg();
-  return;
- }
- if(!drag||drag.p!==e.pointerId)return;
- const p=drag.moved&&landing(e),moved=drag.moved;
- drag=hover=null;board.classList.remove('drag');
- if(p){commit(changed(p));msg(colors[selected][1]+'色 · '+label(p))}
- else{refresh();if(moved)msg('已回到原位 · 可先移开上方积木')}
-};
-function cancel(){
- clearInterval(timer);preview=drag=hover=orbit=null;board.classList.remove('drag');msg();refresh();
-}
-board.onpointercancel=board.onlostpointercapture=e=>{
- if(orbit?.p===e.pointerId||drag?.p===e.pointerId)cancel();
-};
-$('steps').onclick=e=>{let el=e.target.closest('button');if(el&&preview===null)select(+el.dataset.index)};
-function turnView(delta){
- if(topDown){topDown=false;pitch=Math.PI/2;angle=-.59;$('topview').textContent='俯视'}
- angle+=delta;render();
-}
-$('left').onclick=()=>turnView(-Math.PI/2);
-$('right').onclick=()=>turnView(Math.PI/2);
-$('home').onclick=()=>{angle=0;pitch=defaultPitch;topDown=false;$('topview').textContent='俯视';render();msg()};
-$('topview').onclick=()=>{topDown=!topDown;$('topview').textContent=topDown?'立体':'俯视';render()};
-function preset(next){
- cancel();angle=0;pitch=defaultPitch;topDown=false;$('topview').textContent='俯视';selected=2;commit(next);
-}
-$('reset').onclick=()=>preset(initial);
-$('spread').onclick=()=>preset(spread);
-$('undo').onclick=()=>{if(history.length){future.push(blocks);blocks=history.pop()}cancel()};
-$('redo').onclick=()=>{if(future.length){history.push(blocks);blocks=future.pop()}cancel()};
-$('minus').onclick=()=>adjust(0,0,-15);
-$('plus').onclick=()=>adjust(0,0,15);
-$('yaw').onpointerdown=()=>{rotating='start'};
-window.addEventListener('pointerup',()=>{rotating=false});
-window.addEventListener('pointercancel',()=>{rotating=false});
-$('yaw').oninput=e=>adjust(0,0,+e.target.value-blocks[selected][3]);
-document.onkeydown=e=>{
- if(e.key==='Escape')cancel();
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click();return}
- if(e.target.tagName==='INPUT')return;
- const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
- if(dir){e.preventDefault();let d=e.shiftKey?.01:.05;adjust(dir[0]*d,dir[1]*d,0)}
- if(e.key.toLowerCase()==='r')adjust(0,0,e.shiftKey?-15:15);
-};
-$('play').onclick=()=>{
- if(preview!==null){cancel();return}
- cancel();preview=0;
- function tick(){
-  if(preview===5){cancel();msg('预览完成 · 仅展示搭建顺序');return}
-  selected=order()[preview++];refresh();msg('第 '+preview+' 步 · '+colors[selected][1]+'色 → '+label(blocks[selected]));
- }
- tick();timer=setInterval(tick,1050);
-};
-$('save').onclick=()=>{
- const data={format:'block-lab/2',units:'cube-side',origin:'board center at surface',axes:['right in default top view','down in default top view','up'],angle:'clockwise from +x toward +y in degrees',board:[5,5],
-  steps:order().map((i,n)=>{const [x,y,z,a]=blocks[i];return {step:n+1,color:colors[i][0],center:[round(x-2),round(y-2),z+.5],yawDeg:a,layer:z+1,
-  supports:order().filter(k=>blocks[k][2]===z-1&&contact(blocks[i],blocks[k]).length).map(k=>colors[k][0])}})};
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
- a.download='block-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-};
-new ResizeObserver(render).observe(board);cancel();
-</script>
-</html>
+<title>Block Lab 3.0 · 积木工作台</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+ <div class="brand"><svg width="34" height="36" viewBox="0 0 36 38"><path fill="#9785ff" d="M18 0 35 9 18 18 1 9Z"/><path fill="#604dee" d="M1 11 17 20V38L1 29Z"/><path fill="#3423ac" d="M35 11 19 20V38L35 29Z"/></svg>Block Lab<small>3.0</small></div>
+ <input id="name" placeholder="未命名作品" aria-label="作品名称" title="点击编辑作品名，最多 80 字">
+ <span id="saved"></span><div class="actions">
+ <button id="undo" title="撤销 Ctrl+Z">↶</button><button id="redo" title="重做 Ctrl+Shift+Z">↷</button>
+ <button id="help" title="操作指南">?</button><button id="load">↑ 导入</button>
+ <input id="file" type="file" hidden accept=".json,application/json"><button id="png">PNG</button>
+ <button id="save" class="primary">↓ 导出方案</button></div>
+</header>
+<main>
+ <aside id="stock">
+  <div class="row"><h2>积木仓库</h2><b id="amount"></b></div>
+  <p>拖入场景，或点 ＋ 添加</p>
+  <div id="inventory"></div>
+  <div class="row equal"><button id="all">全部添加</button><button id="clear">清空</button></div>
+  <hr>
+  <div class="row"><h2>造型预设</h2><button id="presets" class="link">全部 8 款 ›</button></div>
+  <div id="quick"></div>
+ </aside>
+ <section>
+ <svg id="board" aria-label="积木搭建画布" xmlns="http://www.w3.org/2000/svg"></svg>
+ <div class="camera"><nav><button id="home">立体</button><button id="topview">俯视</button><button id="front">正视</button><button id="side">侧视</button></nav>
+ <nav><button id="out" title="缩小">−</button><button id="fit" title="适应画面"></button><button id="in" title="放大">＋</button></nav></div>
+ <div id="compass" title="点击坐标轴切换视角"></div>
+ <div id="tray"><nav><button id="snap">磁吸</button><button id="grid">网格</button><button id="legacyArea" title="显示或隐藏旧版 5×5 底板范围">5×5 参考线</button><button id="spread">摊开</button><button id="focus">聚焦</button></nav>
+ <div id="hint" role="status"></div></div>
+ <div id="timeline" hidden>
+ <div class="row"><b id="caption"></b><button id="exit">退出预览</button></div>
+ <div class="row"><button id="prev">◀</button><button id="pause">暂停</button><button id="next">▶</button>
+ <input id="seek" type="range" min="0" aria-label="预览步骤"><select id="speed" aria-label="播放速度"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select></div>
+ </div>
+ </section>
+ <aside id="panel">
+  <div class="row"><h2>搭建顺序</h2><b id="levels"></b></div>
+  <div id="steps"></div>
+  <button id="play">▷　虚拟搭建预览</button>
+  <hr>
+  <div class="row"><h2>积木属性</h2><b id="current"></b></div>
+  <div id="props">
+   <p id="pos"></p><p id="support"></p>
+   <div class="row"><label for="degrees">旋转角度</label><div><input id="degrees" type="number" min="-180" max="179"> °</div></div>
+   <input id="yaw" type="range" min="-180" max="179" aria-label="旋转角度滑杆">
+   <div class="row equal" id="angles"><button>−15°</button><button>0°</button><button>+15°</button><button>+45°</button><button>+90°</button></div>
+   <div class="row equal"><button id="copy">复制</button><button id="remove">删除</button></div>
+  </div><p id="empty">点击积木查看位置和角度</p>
+ </aside>
+</main>
+<footer><span id="state"></span><span>离线设计　·　当前机器人规划支持 5×5</span></footer>
+<dialog id="modal"><div class="row"><h2 id="title"></h2><button id="close">✕</button></div><div id="body"></div></dialog>
+<div id="notice" role="alert" hidden></div>
+<script src="js/geometry.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/state.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/interaction.js"></script>
+<script src="js/preview.js"></script>
+<script src="js/app.js"></script>
+</body></html>
