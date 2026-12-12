@@ -63,6 +63,13 @@ CA-VM.yaml
 # MCP 配置里有 PhysBrain / lite_mcp_server 的 token
 .mcp.json
 
+# ---------- 主办方私有代码（本仓库公开，绝不提交） ----------
+patches/
+*.patch
+*.diff
+lite_hackthon_repo/
+lite_ws/
+
 # ---------- 编辑器与系统文件 ----------
 .vscode/*
 !.vscode/settings.json

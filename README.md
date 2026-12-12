@@ -15,7 +15,7 @@ Prime Lite 真机
 ```
 
 - 所有 ROS 侧代码**只在主控电脑上编译运行**；Windows 端不装 ROS2，只通过 MCP 调用。
-- 主办方代码 `lite_hackthon_repo` 是独立的私有仓库，**不放进本仓库**。我们对它的改动，用补丁（`patches/`）或单独分支来管理。
+- 主办方代码 `lite_hackthon_repo` 是独立的私有仓库。**本仓库是公开的，它的代码和补丁都不能放进来**（diff 里会带上原代码）。我们对它的改动，留在机器人电脑上它自己的本地分支里。
 
 ## 视觉决策架构
 
@@ -110,7 +110,7 @@ PhysBrain 的地址和 token 写在接入卡上，只放在本机的 `.mcp.json`
 | `src/` | 我们自己的 ROS2 包 | 主控电脑（`colcon build`） |
 | `scripts/` | 启动、部署、测试脚本 | 主控电脑 |
 | `prompts/` | 给 Claude 的任务提示词、动作说明 | Windows（Claude 端） |
-| `patches/` | 对 `lite_hackthon_repo` 的修改 | 主控电脑 |
+| ~~`patches/`~~ | 已取消：仓库公开，补丁会泄露主办方私有代码 | — |
 | `docs/` | 设计说明、演示脚本、提交材料 | — |
 | `CLAUDE.md` | 所有人的 Claude 共用的项目说明 | 双端 |
 
