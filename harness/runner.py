@@ -12,7 +12,7 @@
     {"format": "team-sim-scenario/1",
      "edge_mm": 40, "finger_width_mm": 20, "finger_thickness_mm": 8, "surface_z_m": 0.53,
      "board": {"origin_xy_m": [0.0, -0.35], "angle_deg": 0},
-     "supply": [{"color": "red", "xy_m": [0.1, -0.15], "yaw_deg": 0}, ...],   // 省略 = 按布局需要自动摆一排
+     "supply": [{"color": "red", "xy_m": [0.1, -0.10], "yaw_deg": 0}, ...],   // 省略 = 按布局需要自动摆一排
      "extra_supply": {"red": 1},          // 自动摆时每色多放几块（干扰）
      "faults": [{"phase": "grasp", "nth": 1, "effect": "empty"}],
      "seed": 1, "head_bias_m": [0.05, 0.0], "place_noise_mm": 2.0}
@@ -34,7 +34,7 @@ from .actions import Ctx
 from .approval import Approver, HumanApprover, SimApprover
 from .board import BoardFrame, BoardError, default_frame_path, load_frame
 from .config import Config, load_config
-from .layout import COLORS, load_layout
+from .layout import COLORS, HALF_BOARD, load_layout
 from .ledger import Build, Session, make_build
 from .official import OfficialError, OfficialFlow
 from .plan import make_plan
@@ -100,7 +100,7 @@ def sim_supply(sc: Dict[str, Any], frame: BoardFrame, needs: Dict[str, int]) -> 
     for c in COLORS:
         colors += [c] * (int(needs.get(c, 0)) + int(extra.get(c, 0)))
     n = len(colors)
-    row_y = 2.5 + 0.08 / frame.edge_m           # 底板 +Y 边外 8 cm（底板坐标，单位是边长）
+    row_y = HALF_BOARD + 0.08 / frame.edge_m           # 底板 +Y 边外 8 cm（底板坐标，单位是边长）
     for i, c in enumerate(colors):
         bx = (i - (n - 1) / 2.0) * 1.5
         x, y, _ = frame.to_world(bx, row_y)

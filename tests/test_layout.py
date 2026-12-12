@@ -40,6 +40,20 @@ class LayoutParseTest(unittest.TestCase):
         self.assertEqual(lay.by_id()["red-1"].supports, ("green-1", "black-1"))
         self.assertEqual(set(lay.needs().values()), {1})
 
+    def test_board_size_per_format(self):
+        d = v3([("red-1", 3.5, -3.5, 1, 0, [])], wide=True)   # 8×8 底板的角落
+        lay = parse_layout(d)
+        self.assertEqual((lay.format, lay.blocks[0].x), ("block-lab/3-8x8", 3.5))
+        d["board"] = [5, 5]
+        self.assertIn("FORMAT", format_codes(d))                # 3-8x8 必须写 [8, 8]
+        self.assertIn("FORMAT_STEP", format_codes(v3([("red-1", 3.5, 0, 1, 0, [])])))   # 5×5 的 block-lab/3：中心出界
+        d3 = v3([("red-1", 1, 0, 1, 0, [])])
+        d3["board"] = [8, 8]
+        self.assertIn("FORMAT", format_codes(d3))               # block-lab/3 仍是 [5, 5]
+        d2 = json.loads(EX_V2.read_text(encoding="utf-8"))
+        d2["board"] = [8, 8]
+        self.assertIn("FORMAT", format_codes(d2))               # block-lab/2 仍是 [5, 5]
+
     def test_empty_v3_is_valid(self):
         lay = parse_layout(v3([]))
         self.assertEqual(lay.blocks, ())

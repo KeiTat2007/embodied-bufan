@@ -272,8 +272,8 @@ class FaultTest(SimCase):
 
 class ObserveTest(SimCase):
     def test_observe_counts_and_shortage(self):
-        self.start(scenario={"supply": [{"color": "white", "xy_m": [-0.1, -0.15]},
-                                        {"color": "green", "xy_m": [0.1, -0.15]}]})
+        self.start(scenario={"supply": [{"color": "white", "xy_m": [-0.1, -0.10]},
+                                        {"color": "green", "xy_m": [0.1, -0.10]}]})
         r = self.run_cmd(actions.cmd_observe, None)
         self.assertEqual(r["status"], "failed")
         self.assertEqual(r["shortages"], {"red": {"need": 1, "have": 0}})

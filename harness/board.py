@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .issues import Issue
+from .layout import HALF_BOARD
 
 EXPECTED_HANDEDNESS = -1
 FRAME_FORMAT = "team-board-frame/1"
@@ -191,8 +192,8 @@ def parse_points(data: Any) -> Tuple[List[MeasuredPoint], Optional[float], Optio
         name = p.get("name", f"#{i}")
         g, w, zt = p.get("grid"), p.get("world"), p.get("z_top")
         if not (isinstance(g, list) and len(g) == 2 and all(num(v) for v in g)
-                and all(-2.5 <= v <= 2.5 for v in g)):
-            problems.append(f"测点 {name} 的 grid 应为底板内的 2 个数字（-2.5–2.5）")
+                and all(-HALF_BOARD <= v <= HALF_BOARD for v in g)):
+            problems.append(f"测点 {name} 的 grid 应为底板内的 2 个数字（-{HALF_BOARD:g}–{HALF_BOARD:g}）")
             continue
         if not (isinstance(w, list) and len(w) == 2 and all(num(v) for v in w)):
             problems.append(f"测点 {name} 的 world 应为 2 个数字（米，来自 tri_xy）")

@@ -1,4 +1,4 @@
-"""读取布局文件（block-lab/3，兼容 block-lab/2），检查格式，转成统一的 Block 列表。
+"""读取布局文件（block-lab/3-8x8、block-lab/3，兼容 block-lab/2），检查格式，转成统一的 Block 列表。
 
 这里只管"文件写得对不对"。几何和物理检查（出界、重叠、支撑、稳定、顺序、夹爪空间）
 在 structure.py。格式说明见 block-lab/layout-v3.md。
@@ -19,8 +19,11 @@ COLORS = ("white", "yellow", "red", "green", "black")
 MAX_PER_COLOR = 2
 MAX_BLOCKS = 10
 MAX_LAYER = 5
-BOARD_CELLS = 5
+BOARD_CELLS = 8                # 实体底板 8×8 格；5×5 的布局（block-lab/2、block-lab/3）摆在同一块底板的中央
 HALF_BOARD = BOARD_CELLS / 2.0
+FORMAT_8X8 = "block-lab/3-8x8"
+# 每种格式文件里 board 必须写的值
+BOARD_OF = {"block-lab/2": [5, 5], "block-lab/3": [5, 5], FORMAT_8X8: [BOARD_CELLS, BOARD_CELLS]}
 
 HEADER = {
     "units": "cube-side",
@@ -101,11 +104,11 @@ def parse_layout(data: Any) -> Layout:
     if not isinstance(data, dict):
         raise LayoutFormatError([_err("FORMAT", "布局文件顶层应该是一个 JSON 对象")])
     fmt = data.get("format")
-    if fmt == "block-lab/3":
-        return _parse(data, version=3)
+    if fmt in (FORMAT_8X8, "block-lab/3"):
+        return _parse(data, version=3, fmt=fmt)
     if fmt == "block-lab/2":
-        return _parse(data, version=2)
-    raise LayoutFormatError([_err("FORMAT", f"不认识的 format：{fmt!r}，只支持 block-lab/3 和 block-lab/2")])
+        return _parse(data, version=2, fmt=fmt)
+    raise LayoutFormatError([_err("FORMAT", f"不认识的 format：{fmt!r}，只支持 {FORMAT_8X8}、block-lab/3 和 block-lab/2")])
 
 
 def _err(code: str, message: str, step: Optional[int] = None, ids: Tuple[str, ...] = (), **detail: Any) -> Issue:
@@ -120,7 +123,7 @@ def _is_num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
 
 
-def _parse(data: Dict[str, Any], version: int) -> Layout:
+def _parse(data: Dict[str, Any], version: int, fmt: str) -> Layout:
     problems: List[Issue] = []
     allowed = {"format", "steps", *HEADER}
     if version == 3:
@@ -131,6 +134,10 @@ def _parse(data: Dict[str, Any], version: int) -> Layout:
     for key, want in HEADER.items():
         if key not in data:
             problems.append(_err("FORMAT", f"顶层缺少字段 {key!r}"))
+        elif key == "board":
+            if data[key] != BOARD_OF[fmt]:
+                problems.append(_err("FORMAT", f"{fmt} 的 board 应为 {json.dumps(BOARD_OF[fmt])}，"
+                                               f"现在是 {json.dumps(data[key], ensure_ascii=False)}"))
         elif data[key] != want:
             problems.append(_err("FORMAT", f"顶层字段 {key} 应为 {json.dumps(want, ensure_ascii=False)}，"
                                            f"现在是 {json.dumps(data[key], ensure_ascii=False)}"))
@@ -182,7 +189,7 @@ def _parse(data: Dict[str, Any], version: int) -> Layout:
         if not _is_int(yaw) or not (-180 <= yaw <= 179):
             problems.append(_err("FORMAT_STEP", f"第 {n} 项的 yawDeg 应为 -180–179 的整数，现在是 {yaw!r}", step=n))
         if center is not None:
-            lim = 2.0 if version == 2 else HALF_BOARD
+            lim = 2.0 if version == 2 else BOARD_OF[fmt][0] / 2.0
             if not (-lim <= center[0] <= lim and -lim <= center[1] <= lim):
                 problems.append(_err("FORMAT_STEP", f"第 {n} 项的 center x、y 应在 [-{lim}, {lim}] 内", step=n))
             if layer is not None and abs(center[2] - (layer - 0.5)) > 1e-6:
@@ -252,4 +259,4 @@ def _parse(data: Dict[str, Any], version: int) -> Layout:
         raise LayoutFormatError(problems)
     blocks = tuple(Block(id=rb["id"], color=rb["color"], step=rb["step"], x=rb["x"], y=rb["y"],
                          layer=rb["layer"], yaw_deg=rb["yaw"], supports=rb["supports"]) for rb in raw_blocks)
-    return Layout(format=f"block-lab/{version}", name=name, blocks=blocks)
+    return Layout(format=fmt, name=name, blocks=blocks)

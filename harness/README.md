@@ -26,7 +26,7 @@ Windows 上把 `python3` 换成 `python`，命令相同。
 
 ### `plan`：检查布局，给出搭建计划
 
-读 `block-lab/3`（也兼容旧的 `block-lab/2`，格式见 [block-lab/layout-v3.md](../block-lab/layout-v3.md)），输出：
+读 `block-lab/3-8x8`（8×8）和 `block-lab/3`（5×5），也兼容旧的 `block-lab/2`（格式见 [block-lab/layout-v3.md](../block-lab/layout-v3.md)），输出：
 
 - `ok`：没有错误。`ready_for_robot`：没有错误，而且真机需要的实测数据都齐了；缺哪些列在 `blocking_unknowns`。
 - `layout.needs`：每种颜色需要几块（开工前对着取料区点数用）。
@@ -46,7 +46,7 @@ Windows 上把 `python3` 换成 `python`，命令相同。
 | 代码 | 检查什么 |
 |---|---|
 | `FORMAT*`、`COLOR_COUNT` | 文件格式、每色最多 2 块、编号规则 |
-| `OUT_OF_BOARD` | 转过角度后的轮廓是否出了 5×5 底板 |
+| `OUT_OF_BOARD` | 转过角度后的轮廓是否出了 8×8 实体底板（布局可以是 `block-lab/3-8x8`，也可以是摆在中央的 5×5） |
 | `OVERLAP` | 同层两块重叠 |
 | `TIGHT_GAP` | 同层间隙小于预计放置误差（需要边长） |
 | `FLOATING`、`SUPPORT_NO_CONTACT`、`SUPPORT_LAYER`、`UNDECLARED_CONTACT` | 支撑关系和几何是否一致 |

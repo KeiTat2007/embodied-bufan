@@ -23,32 +23,32 @@ def obs(*blocks):
 
 class SupplyTest(unittest.TestCase):
     def test_board_distance(self):
-        self.assertAlmostEqual(board_distance_m(FRAME, 0.0, -0.35), -0.1)          # 中心：在底板内 2.5 格
-        self.assertAlmostEqual(board_distance_m(FRAME, 0.0, -0.35 - 0.15), 0.05)   # +Y 边外 5 cm
-        self.assertAlmostEqual(board_distance_m(FRAME, 0.13, -0.22), 0.03 * 2 ** 0.5)   # 角外
+        self.assertAlmostEqual(board_distance_m(FRAME, 0.0, -0.35), -0.16)         # 中心：在底板内 4 格
+        self.assertAlmostEqual(board_distance_m(FRAME, 0.0, -0.35 - 0.21), 0.05)   # +Y 边外 5 cm
+        self.assertAlmostEqual(board_distance_m(FRAME, 0.19, -0.16), 0.03 * 2 ** 0.5)   # 角外
 
     def test_candidates_exclude_board_and_used(self):
         o = obs({"color": "red", "center_world": [0.0, -0.35, 0.55]},          # 底板中心
-                {"color": "red", "center_world": [0.0, -0.55, 0.55]},          # 取料区
-                {"color": "red", "center_world": [0.1, -0.55, 0.55]},          # 取料区，但抓走过
-                {"color": "green", "center_world": [-0.1, -0.55, 0.55]})
-        cands, dropped = supply_candidates(o, FRAME, 0.06, used=[{"head_xy": [0.101, -0.551]}])
+                {"color": "red", "center_world": [0.0, -0.62, 0.55]},          # 取料区
+                {"color": "red", "center_world": [0.1, -0.62, 0.55]},          # 取料区，但抓走过
+                {"color": "green", "center_world": [-0.1, -0.62, 0.55]})
+        cands, dropped = supply_candidates(o, FRAME, 0.06, used=[{"head_xy": [0.101, -0.621]}])
         self.assertEqual(count_by_color(cands)["red"], 1)
         self.assertEqual(len(dropped), 2)
         self.assertEqual(shortages({"red": 2, "green": 1}, count_by_color(cands)),
                          {"red": {"need": 2, "have": 1}})
 
     def test_used_by_identity(self):
-        o = obs({"color": "red", "center_world": [0.0, -0.55, 0.55]},
-                {"color": "red", "center_world": [0.06, -0.55, 0.55]})
+        o = obs({"color": "red", "center_world": [0.0, -0.62, 0.55]},
+                {"color": "red", "center_world": [0.06, -0.62, 0.55]})
         cands, dropped = supply_candidates(o, FRAME, 0.06, used=[{"obs": "a.json", "index": 1}], obs_path="a.json")
         self.assertEqual([c.seen.index for c in cands], [0])
         cands, _ = supply_candidates(o, FRAME, 0.06, used=[{"obs": "a.json", "index": 1}], obs_path="b.json")
         self.assertEqual(len(cands), 2)                       # 别的观测里的第 1 个不是同一块
 
     def test_choose_nearest_to_target(self):
-        o = obs({"color": "red", "center_world": [0.2, -0.55, 0.55], "confidence": 0.99},
-                {"color": "red", "center_world": [-0.05, -0.55, 0.55], "confidence": 0.5})
+        o = obs({"color": "red", "center_world": [0.2, -0.62, 0.55], "confidence": 0.99},
+                {"color": "red", "center_world": [-0.05, -0.62, 0.55], "confidence": 0.5})
         cands, _ = supply_candidates(o, FRAME, 0.06)
         c = choose(cands, "red", (-0.04, -0.35))
         self.assertEqual(c.seen.index, 1)

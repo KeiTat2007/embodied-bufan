@@ -10,10 +10,10 @@ def all_codes(st, keep_order=False):
 
 class StaticChecksTest(unittest.TestCase):
     def test_out_of_board(self):
-        self.assertIn("OUT_OF_BOARD", codes(structure([("red-1", 2.3, 0, 1, 0, [])]).static_issues()))
-        # 中心在 2.0 不出界，但转 45° 后角伸出去
-        self.assertNotIn("OUT_OF_BOARD", codes(structure([("red-1", 2.0, 0, 1, 0, [])]).static_issues()))
-        self.assertIn("OUT_OF_BOARD", codes(structure([("red-1", 2.0, 0, 1, 45, [])]).static_issues()))
+        self.assertIn("OUT_OF_BOARD", codes(structure([("red-1", 3.8, 0, 1, 0, [])]).static_issues()))
+        # 8×8 底板：中心在 3.5 不出界，但转 45° 后角伸出去
+        self.assertNotIn("OUT_OF_BOARD", codes(structure([("red-1", 3.5, 0, 1, 0, [])]).static_issues()))
+        self.assertIn("OUT_OF_BOARD", codes(structure([("red-1", 3.5, 0, 1, 45, [])]).static_issues()))
 
     def test_overlap_same_layer(self):
         st = structure([("red-1", 0, 0, 1, 0, []), ("green-1", 0.5, 0, 1, 0, [])])
