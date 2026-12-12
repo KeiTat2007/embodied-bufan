@@ -60,6 +60,8 @@ CA-VM.yaml
 *.yaml.old-*
 # Claude Code 的个人设置（共享的 .claude/settings.json 和 CLAUDE.md 可以提交）
 .claude/settings.local.json
+# MCP 配置里有 PhysBrain / lite_mcp_server 的 token
+.mcp.json
 
 # ---------- 编辑器与系统文件 ----------
 .vscode/*
