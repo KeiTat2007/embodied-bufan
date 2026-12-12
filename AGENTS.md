@@ -5,7 +5,7 @@
 
 ## 你可以改的
 
-1. **参数**：只改 `config/tuning.yaml` 里的数字。每项的单位、含义写在注释里；允许范围在 `harness/config.py` 的 `SPEC` 里。
+1. **参数**：只改 `config/tuning.yaml`（和改进版的 `config/fastbuild.yaml`）里的数字。每项的单位、含义写在注释里；允许范围在 `harness/config.py` 的 `SPEC` 里。
    - 改之前先读 [docs/现场调参指南.md](docs/现场调参指南.md)，按"现象 → 改哪个参数 → 每次改多少"来，一次只改一项。
    - `null` 表示还没实测。实测后换成数字，不要编一个数填进去。
 2. **文档**：`docs/`、`skills/*/SKILL.md` 里写错的地方。
@@ -18,7 +18,10 @@
   `harness/approval.py`（放行只能由人在弹窗里给）、`harness/official.py`（怎么判断官方流程成没成）。
   这些地方的检查一条都不能删、不能绕。
 - 主办方的官方代码（`lite_hackthon_repo`，不在本仓库）。
-- 不要新增直接调 `run_grab_flow.sh`、`grab_flow.py`、`ros2` 或机械臂接口的代码。动作只能经过 `python3 -m harness.cli`。
+- 改进版 `fastbuild/` 的同类代码：`fastbuild/flow.py`（检查、收手、锁住、放行收回）、`fastbuild/runtime.py`（怎么调官方流程）、
+  `fastbuild/sitepatch/`（只许改 tri 的等待时间）。规则同上，一条都不能删。
+- 不要新增直接调 `run_grab_flow.sh`、`grab_flow.py`、`ros2` 或机械臂接口的代码。动作只能经过 `python3 -m harness.cli` 或 `python3 -m fastbuild.cli`
+  （`fastbuild/wristproj.py` 只读一次关节角做投影，不发运动指令）。
 - 不要加"自动重试被锁住的动作""跳过复检""跳过放行"之类的选项。
 
 如果你觉得某条规则挡住了正常工作，**停下来把理由告诉人**，不要自己改。
@@ -29,6 +32,7 @@
 
 ```bash
 python3 -m harness.cli check-config                 # 参数文件合法吗
+python3 -m fastbuild.cli check-config               # 改进版的参数文件
 python3 -m unittest discover -s tests               # 全部测试（约 2–3 分钟）
 python3 -m harness.cli plan block-lab/block-layout.v3.example.json --text
 ```
@@ -45,7 +49,7 @@ TEAM_RUN_DIR=/tmp/harness_try python3 -m harness.cli status --text
 
 ## 出了问题去哪看
 
-- 每次搭建的记录：`~/.team_runs/<编号>/`
+- 每次搭建的记录：`~/.team_runs/<编号>/`（改进版在 `~/.team_runs_fast/<编号>/`，另有 `vision/` 标注图，`python3 -m fastbuild.cli report --text` 看耗时）
   - `build.json`：每块积木的状态、手里拿着什么、是否被锁住；
   - `events.jsonl`：每条命令、每次放行、每次官方调用，一行一条；
   - `calls/NNN_<步骤>.out`、`.err`：每次调官方脚本的完整输出。

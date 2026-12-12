@@ -1,0 +1,70 @@
+# fastbuild 参数文件（改进版流程专用；harness 的参数仍在 config/tuning.yaml，两边都要读）。
+#
+# - 允许的范围写在 fastbuild/config.py 的 SPEC 里，超出范围程序拒绝运行。不要为了"能跑"放宽范围。
+# - null 表示"不启用"或"还没实测"，含义见每项注释。
+# - 改完运行：python3 -m fastbuild.cli check-config
+# - 颜色阈值要在现场用真图调：python3 -m fastbuild.cli vision <图片> --kind head（见 fastbuild/README.md）。
+
+fast:
+  # 前几块积木放下之前先悬停，弹窗让 B 确认位置（0 = 一块都不悬停）。之后的直接放。
+  hover_confirm_first: 1
+  # 1 = 真机自动搭建遇到失败（抓空、tri 不过等）就停下交给人或模型判断；0 = 按次数上限自动重试。
+  stop_on_fail: 1
+  # 自动搭建一次调用最多搭几块（0 = 搭完为止）。给 DSH 等智能体用时建议 1，每块回报一次。
+  max_blocks_per_call: 0
+  # tri 开头固定等待的秒数（官方 15 s）。null = 不改，用官方的 15 s。
+  # 改小之前必须按 docs/抓放误差排查与修正.md 第 5 步做三次重复性验收（两两相差不超过 5 mm）。
+  tri_settle_s: null
+  # PhysBrain 用法：0 = 不用；1 = 颜色分割找不到或拿不准时才问；2 = 头部图每次都问一次做交叉核对。
+  pb_mode: 1
+  # 1 = 真机上用官方运动学把头部相机估计的目标位置投影到腕部图，用来在同色积木里认出目标。
+  projector: 1
+  # 1 = 头部图里有同色的其他积木时，先对它们各 detect 一次（不动机械臂，每次几秒），
+  #     拿到它们的位置一起投影进腕部图做配对；最后再 detect 目标，官方流程的目标仍是它。
+  detect_others: 1
+  # 投影辅助程序的超时（秒）。
+  projector_timeout_s: 30
+
+vision:
+  # 去噪：先腐蚀再膨胀几次（3×3）。
+  open_iter: 1
+  # 给官方 detect 的框比色块外扩多少像素（框内要包住整块积木，取深度用）。
+  bbox_pad_px: 6
+  # 给官方 tri 的 --mask 轮廓外扩多少像素。
+  mask_pad_px: 4
+  # 头部图（1280×720）里一块积木的色块面积范围（像素）。
+  head_area_min_px: 300
+  head_area_max_px: 20000
+  # 腕部图（1280×720）里一块积木的色块面积范围（像素）。
+  wrist_area_min_px: 1500
+  wrist_area_max_px: 400000
+  # 腕部图里碰到图像边缘（这么多像素以内）的色块不算目标（多半是夹爪或只拍到一半的积木）。
+  border_margin_px: 4
+  # 顶面比侧面亮多少（V，0–1）才把色块拆成顶面和侧面，顶面中心当抓取点。
+  top_split_dv: 0.08
+  # 腕部图里，选中的色块离投影预估点最远多少像素（demo 位给 tri 用 / pre 位给 grasp 用）。
+  wrist_match_px_tri: 260
+  wrist_match_px_grasp: 160
+  # 同色第二近的色块至少要比最近的远这么多倍，才认为不会认错；否则停下要人或模型给点。
+  ambiguity_ratio: 1.6
+  # 同色配对：把同色其他积木（头部相机估的位置）也投影进腕部图，和目标一起整体平移去对色块；
+  # 预估点和色块差这么多像素以内算对上。头部相机的偏差对同一帧的几块积木基本一样，所以能这样配。
+  wrist_pair_tol_px: 70
+  # PhysBrain 给的点离色块多近算"意见一致"（像素）。
+  pb_agree_px: 25
+  # 头部图里一块积木大约多大（像素边长），只在颜色分割找不到、改用 PhysBrain 的点时用来画框。
+  # null = 没量过，这种情况不自动画框，停下要框。
+  head_block_px: null
+  # 五种颜色的阈值：H 是色相（度，0–360；h_lo > h_hi 表示跨过 0°，比如红色），S、V 是 0–1。
+  colors:
+    red:    {h_lo: 340, h_hi: 15,  s_min: 0.45, s_max: 1.0,  v_min: 0.25, v_max: 1.0}
+    yellow: {h_lo: 35,  h_hi: 70,  s_min: 0.45, s_max: 1.0,  v_min: 0.45, v_max: 1.0}
+    green:  {h_lo: 80,  h_hi: 170, s_min: 0.35, s_max: 1.0,  v_min: 0.20, v_max: 1.0}
+    white:  {h_lo: 0,   h_hi: 360, s_min: 0.0,  s_max: 0.18, v_min: 0.82, v_max: 1.0}
+    black:  {h_lo: 0,   h_hi: 360, s_min: 0.0,  s_max: 0.45, v_min: 0.0,  v_max: 0.22}
+
+pb:
+  # 单次 pb_locate 的超时（秒）。
+  timeout_s: 20
+  # 服务忙（所有队共用一张 GPU）时最多再等多久（秒），超过就放弃这次询问。
+  busy_wait_max_s: 30

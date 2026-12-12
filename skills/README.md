@@ -49,6 +49,8 @@
 
 兜底：`python -m harness.cli build --auto` 不经大模型，按固定顺序调用上面这些命令。
 
+改进版：[`skills/fast-build/`](fast-build/SKILL.md) 背后是 `python -m fastbuild.cli`（见 [fastbuild/README.md](../fastbuild/README.md)）。框和像素点由颜色分割自动给，模型只在视觉拿不准、失败或结果未知时介入；和上面 6 个 skill 是两套，同一次搭建只用一套。
+
 每个 `SKILL.md` 都要写清：什么时候用、输入、允许的命令、成功的证据、失败时返回什么，并附一个失败样例。格式照官方 `lite-grasp/SKILL.md` 的开头写（`name`、`description`、`whenToUse`）。
 
 ## 三、和官方规则的两处冲突（要 B 现场确认）

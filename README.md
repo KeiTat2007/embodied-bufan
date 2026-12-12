@@ -224,6 +224,7 @@ sequenceDiagram
 | 布局能不能搭、按什么顺序搭 | `python3 -m harness.cli plan <布局> --text`，见 [harness/README.md](harness/README.md) | 不动 |
 | 真机抓放 | 主办方 lite-grasp 的官方流程：`preflight.sh ensure`，再用 DSH 抓一块积木、`place_block` 摞上去，收工用 `down`。步骤见 [docs/最小验证.md](docs/最小验证.md)「上真机：走官方流程」；抓取或放置偏了，按 [docs/抓放误差排查与修正.md](docs/抓放误差排查与修正.md) 排查 | **会动** |
 | 按布局搭积木（官方流程跑通之后） | 先在模拟里演练：`python3 -m harness.cli start <布局> --sim`、`build --auto`；真机用 `start <布局> --live`，再按 `status` 的 `next` 一步步 `pick`、`place`、`verify`，每个动作 B 在弹窗里放行。见 [harness/README.md](harness/README.md)「第二期」和 [skills/](skills/) | 模拟不动；真机**会动** |
+| 按布局搭积木：改进版（更快） | `python3 -m fastbuild.cli start <布局> --sim` 或 `--live`，然后 `auto`：框和像素点由颜色分割自动给，PhysBrain 后备，开始时放行一次，每块复检。和 harness 平行、互不影响。**只在模拟里验证过**，上真机前先用真图调颜色阈值。见 [fastbuild/README.md](fastbuild/README.md) 和 [skills/fast-build/](skills/fast-build/SKILL.md) | 模拟不动；真机**会动** |
 
 旧版"最小验证"里手动起 `motion_server`、`robot_smoke.py wiggle`、`brain_smoke.py act --execute` 这三步已经删了：lite-grasp 会自己起控制栈，再手动起一份会和它冲突。
 
@@ -236,7 +237,8 @@ sequenceDiagram
 | `prompts/` | 给大脑（主办方 API）的系统提示词、技能说明 | 主控电脑 |
 | `block-lab/` | 五色积木工作台（网页）和布局数据格式（新格式 `block-lab/3` 见 `layout-v3.md`） | 浏览器 |
 | `harness/` | 积木搭建的检查与编排程序：`python -m harness.cli plan` 等（见 `harness/README.md`） | 主控电脑；检查部分 Windows 也能跑 |
-| `config/` | `tuning.yaml`：现场可调的参数（每项有允许范围）；底板测点示例 | — |
+| `fastbuild/` | 改进版搭建流程（颜色分割自动给像素、同色配对、PhysBrain 后备、合并放行、耗时报表），复用 harness，不改它（见 `fastbuild/README.md`） | 主控电脑；模拟和视觉调试 Windows 也能跑 |
+| `config/` | `tuning.yaml`：现场可调的参数（每项有允许范围）；`fastbuild.yaml`：改进版的参数和颜色阈值；底板测点示例 | — |
 | `tests/` | `python -m unittest discover -s tests` | 任意 |
 | ~~`patches/`~~ | 已取消：仓库公开，补丁会泄露主办方私有代码 | — |
 | `docs/` | 设计说明、最小验证、演示脚本、提交材料 | — |
