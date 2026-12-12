@@ -236,7 +236,10 @@ sequenceDiagram
 | `src/` | 我们自己的 ROS2 包 | 主控电脑（`colcon build`） |
 | `scripts/` | 编排、启动、测试脚本（现有 `brain_smoke.py`、`robot_smoke.py`，只用标准库） | 主控电脑 |
 | `prompts/` | 给大脑（主办方 API）的系统提示词、技能说明 | 主控电脑 |
-| `block-lab/` | 五色积木工作台（网页）和布局数据格式 | 浏览器 |
+| `block-lab/` | 五色积木工作台（网页）和布局数据格式（新格式 `block-lab/3` 见 `layout-v3.md`） | 浏览器 |
+| `harness/` | 积木搭建的检查与编排程序：`python -m harness.cli plan` 等（见 `harness/README.md`） | 主控电脑；检查部分 Windows 也能跑 |
+| `config/` | `tuning.yaml`：现场可调的参数（每项有允许范围）；底板测点示例 | — |
+| `tests/` | `python -m unittest discover -s tests` | 任意 |
 | ~~`patches/`~~ | 已取消：仓库公开，补丁会泄露主办方私有代码 | — |
 | `docs/` | 设计说明、最小验证、演示脚本、提交材料 | — |
 | `CLAUDE.md` | 用 Claude Code 写代码时共用的项目说明 | — |

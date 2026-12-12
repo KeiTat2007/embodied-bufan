@@ -38,7 +38,7 @@
 
 | 文件夹 | 做什么 | 依赖官方 | 会不会动 | 状态 |
 |---|---|---|---|---|
-| `skills/block-plan/` | 读布局 JSON，校验越界、重叠、支撑关系，排顺序，换算成米；超出支持范围时在动手前指出具体是哪一步 | 无 | 不会 | 待写 |
+| `skills/block-plan/` | 读布局 JSON，校验越界、重叠、支撑关系，排顺序，换算成米；超出支持范围时在动手前指出具体是哪一步 | 无 | 不会 | 程序已写（`harness.cli plan`，见 [harness/README.md](../harness/README.md)），`SKILL.md` 待写 |
 | `skills/block-observe/` | 拍一帧头部图像，五种颜色各问一次 PhysBrain，用 OpenCV 复核颜色和轮廓，再取深度，输出位置、朝向和**给 `detect` 用的像素框** | 无（直接用主控 MCP 和 PhysBrain） | 不会 | 待写 |
 | `skills/block-pick/` | 抓起指定颜色的那块：按官方顺序调 `detect → plan → demo → tri → pre → grasp`，每步检查返回结果 | `lite-grasp` | 会 | 待写 |
 | `skills/block-place/` | 把第 N 步的目标换算成 `place_block` 的 (x, y) 和下方顶面高度（第一层取桌面，第二层取下层块顶面）；要角度时改走我们的 `place_with_yaw()`（到放置点上方后转腕） | `lite-grasp` | 会 | 待写 |

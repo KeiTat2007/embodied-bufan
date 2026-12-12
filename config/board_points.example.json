@@ -1,0 +1,12 @@
+{
+  "format": "team-board-points/1",
+  "note": "示例（假数据）。真的测点文件放主控本机 ~/.team_calib/board_points.json，不进 git。world 填官方 tri 输出的 tri_xy（米）；z_top 填 detect 的 z_top（可留 null）；surface_z_m 最好填 place_block 接触桌面时的 tip z。",
+  "edge_mm": 40.0,
+  "surface_z_m": null,
+  "points": [
+    {"name": "P0", "grid": [0, 0], "world": [0.0204, -0.3301], "z_top": null},
+    {"name": "P1", "grid": [2, 0], "world": [0.0998, -0.3297], "z_top": null},
+    {"name": "P2", "grid": [0, 2], "world": [0.0196, -0.4102], "z_top": null},
+    {"name": "P3", "grid": [-2, -2], "world": [-0.0601, -0.2503], "z_top": null}
+  ]
+}

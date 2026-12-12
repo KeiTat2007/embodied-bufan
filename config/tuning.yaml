@@ -1,0 +1,71 @@
+# harness 参数文件：现场可能要调的数都在这里，代码里不写死。
+#
+# 改之前先读：
+# - 每个数的单位写在名字或注释里。允许的范围写在 harness/config.py 的 SPEC 里，
+#   超出范围程序会拒绝运行，并告诉你是哪一项。不要为了"能跑"去改 SPEC 的范围。
+# - null 表示"还没实测"。依赖它的检查会报 unknown（未知），不会当成通过。
+#   实测后把 null 换成数字。
+# - 改完运行：python -m harness.cli check-config
+#
+# "长度单位：边长"指一块积木的边长（布局文件就用这个单位）。
+
+block:
+  # 积木边长（毫米）。B 用卡尺实测（docs/B现场数据清单.md 表 A），五色取平均。
+  # 官方夹爪最大开度 78 mm，下探前要求开度 >= 宽度 + 6 mm，所以超过 72 mm 抓不了。
+  edge_mm: null
+
+gripper:
+  # 官方开度上限（毫米）。来源：lite-grasp pipeline.py 判"夹住"用 15 < 开度 < 78。
+  max_open_mm: 78
+  # 下探前开度至少比物体宽多少（毫米）。来源：lite-grasp SKILL.md §2.4"回读 >= 物体宽 + 6 mm"。
+  open_margin_mm: 6
+  # 松爪后的开度（毫米）。官方 place_block 松爪用 open_gripper(0.95)，按 78 mm 估约 74 mm。
+  # 这是估计值，B 实测后改。用来算松爪时手指会向外张开多远。
+  release_open_mm: 74
+  # 手指沿积木面方向的宽度（毫米）。B 用尺子量。
+  finger_width_mm: null
+  # 手指在开合方向上的厚度（毫米）。B 用尺子量。
+  finger_thickness_mm: null
+
+layout:
+  # 同层两块允许的重叠面积（边长²）。只用来吸收网页取整误差，0.005 = 一个面的 0.5%。
+  overlap_tol: 0.005
+  # 写进 supports 的支撑块，和上面那块至少要有多大接触面积（边长²）。0.05 = 一个面的 5%。
+  support_min_area: 0.05
+  # 同层两块间距小于它就算"挨着"（长度单位：边长）。用于同色接触预警。
+  contact_gap_tol: 0.02
+  # 重心离支撑区边缘至少要多远才算稳（长度单位：边长）。0.10 = 边长的 10%。
+  stability_margin: 0.10
+  # 角度小于等于它就按 0° 放（度）。档位 1 不转腕；超过的步骤要走 place_with_yaw。
+  # 积木按 90° 对称，先换成 -45°~45° 之间的等价角再比较。
+  yaw_ignore_deg: 10
+  # 上层中心偏离支撑中心多远算"错位叠放"（长度单位：边长）。只用于标注，不判错。
+  offset_stack_tol: 0.05
+
+placement:
+  # 预计的放置误差（毫米）。同层两块的间隙小于它会警告；也加进手指空间的检查。
+  # 估计值，B 跑完第一次抓放（清单表 C）后按实测改。
+  error_mm: 8
+  # 手指外侧再留的余量（毫米）。
+  finger_clearance_mm: 3
+
+reach:
+  # 末端（tip）能稳定到达的最高高度（米，世界坐标）。来源：lite-grasp pipeline.py PRE_Z_MAX = 0.66。
+  max_tip_z_m: 0.66
+  # 转运时方块底面至少比下方顶面高多少（米）。来源：pipeline.place_on_block 的 z_min（+1 cm）。
+  transport_clear_m: 0.01
+  # 没有实测抓持偏移时的估计：偏移 ≈ 比例 × 边长。
+  # 来源：官方 grasp_bite 对 60 mm 以下物体咬入 0.45 × 高度，偏移 = 高度 - 咬入 ≈ 0.55 × 边长。
+  grip_offset_ratio: 0.55
+
+board_fit:
+  # 底板拟合后每个实测点的残差上限（毫米）。超过就拒绝保存，并指出是哪个点。
+  max_residual_mm: 10
+  # 拟合出的格子尺寸和积木边长最多差多少（百分比），超过就警告。
+  scale_tol_pct: 5
+  # 两个轴偏离垂直最多多少度，超过就警告。
+  ortho_tol_deg: 3
+
+timing:
+  # 每块从抓到放完大约多少秒。B 实测（清单表 C）后填，用来估总时间。
+  seconds_per_block: null

@@ -1,0 +1,449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Block Lab 3 · 五色积木目标布局（每色 0–2 块）",
+  "description": "静态设计数据。坐标原点为底板表面中心，默认俯视图向右为 +X、向下为 +Y，离开底板向上为 +Z。单位为积木边长。真机使用前须标定，不能直接作为控制指令。本 Schema 表达不了的规则（step 连续、编号按出现顺序、supports 引用的编号存在且在下一层、几何检查）由 harness 检查，见 layout-v3.md。",
+  "x-coordinateSystem": {
+    "origin": "board_surface_center",
+    "unit": "cube_edge_length",
+    "x": "right",
+    "y": "down",
+    "z": "up",
+    "view": "default_top",
+    "handedness": "left",
+    "rotationUnit": "degree",
+    "positiveYaw": "clockwise",
+    "layerBase": 1,
+    "centerZOffsetFromLayer": -0.5
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "enum": [
+        "white",
+        "yellow",
+        "red",
+        "green",
+        "black"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(white|yellow|red|green|black)-[12]$",
+      "description": "<颜色>-<序号>。同色第一块（step 小的）为 1，第二块为 2。"
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "id",
+        "color",
+        "center",
+        "yawDeg",
+        "layer",
+        "supports"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "搭建序号，从 1 开始连续编号，必须等于它在 steps 里的位置（第几项）。"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "center": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -2.5,
+              "maximum": 2.5
+            },
+            {
+              "type": "number",
+              "minimum": -2.5,
+              "maximum": 2.5
+            },
+            {
+              "enum": [
+                0.5,
+                1.5,
+                2.5,
+                3.5,
+                4.5
+              ]
+            }
+          ],
+          "description": "积木中心 [x,y,z]，单位为积木边长。z = layer - 0.5。转过角度后的整块轮廓也必须在底板内（harness 检查）。"
+        },
+        "yawDeg": {
+          "type": "integer",
+          "minimum": -180,
+          "maximum": 179,
+          "description": "默认俯视图中从 +X 朝 +Y 顺时针旋转的角度，单位为度。"
+        },
+        "layer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "底层为 1。"
+        },
+        "supports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "直接接触的下一层积木的编号（不是颜色）。第 1 层为空数组。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "supports": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "supports": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "center": {
+                "prefixItems": [
+                  true,
+                  true,
+                  {
+                    "const": 0.5
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 2
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "center": {
+                "prefixItems": [
+                  true,
+                  true,
+                  {
+                    "const": 1.5
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 3
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "center": {
+                "prefixItems": [
+                  true,
+                  true,
+                  {
+                    "const": 2.5
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 4
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "center": {
+                "prefixItems": [
+                  true,
+                  true,
+                  {
+                    "const": 3.5
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 5
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "center": {
+                "prefixItems": [
+                  true,
+                  true,
+                  {
+                    "const": 4.5
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "color": {
+                "const": "white"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^white-[12]$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "color": {
+                "const": "yellow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^yellow-[12]$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "color": {
+                "const": "red"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^red-[12]$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "color": {
+                "const": "green"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^green-[12]$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "color": {
+                "const": "black"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^black-[12]$"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "units",
+    "origin",
+    "axes",
+    "angle",
+    "board",
+    "steps"
+  ],
+  "properties": {
+    "format": {
+      "const": "block-lab/3"
+    },
+    "units": {
+      "const": "cube-side"
+    },
+    "origin": {
+      "const": "board center at surface"
+    },
+    "axes": {
+      "const": [
+        "right in default top view",
+        "down in default top view",
+        "up"
+      ]
+    },
+    "angle": {
+      "const": "clockwise from +x toward +y in degrees"
+    },
+    "board": {
+      "const": [
+        5,
+        5
+      ]
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "可选，布局名称。"
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/block"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "white"
+              }
+            },
+            "required": [
+              "color"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 2
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "yellow"
+              }
+            },
+            "required": [
+              "color"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 2
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "red"
+              }
+            },
+            "required": [
+              "color"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 2
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "green"
+              }
+            },
+            "required": [
+              "color"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 2
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "black"
+              }
+            },
+            "required": [
+              "color"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 2
+        }
+      ],
+      "description": "按搭建顺序排列，0–10 块，每种颜色最多 2 块。"
+    }
+  }
+}
