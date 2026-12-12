@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Block Lab 2 · 五色积木目标布局",
+  "description": "静态设计数据。坐标原点为底板表面中心，默认俯视图向右为 +X、向下为 +Y，离开底板向上为 +Z。视角变化不改变坐标。真机使用前须标定，不能直接作为控制指令。",
+  "x-coordinateSystem": {
+    "origin": "board_surface_center",
+    "unit": "cube_edge_length",
+    "x": "right",
+    "y": "down",
+    "z": "up",
+    "view": "default_top",
+    "handedness": "left",
+    "rotationUnit": "degree",
+    "positiveYaw": "clockwise",
+    "layerBase": 1,
+    "centerZOffsetFromLayer": -0.5
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "enum": [
+        "white",
+        "yellow",
+        "red",
+        "green",
+        "black"
+      ]
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "color",
+        "center",
+        "yawDeg",
+        "layer",
+        "supports"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "搭建序号，从 1 开始。"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "center": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            },
+            {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            },
+            {
+              "enum": [
+                0.5,
+                1.5,
+                2.5,
+                3.5,
+                4.5
+              ]
+            }
+          ],
+          "description": "积木中心 [x,y,z]，单位为同尺寸立方体边长。z = layer - 0.5。"
+        },
+        "yawDeg": {
+          "type": "integer",
+          "minimum": -180,
+          "maximum": 179,
+          "description": "默认俯视图中从 +X 朝 +Y 顺时针旋转的角度，单位为度。"
+        },
+        "layer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "底层为 1。"
+        },
+        "supports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/color"
+          },
+          "description": "直接接触的下一层积木颜色。底板记为空数组。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "layer": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "supports": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "supports": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "units",
+    "origin",
+    "axes",
+    "angle",
+    "board",
+    "steps"
+  ],
+  "properties": {
+    "format": {
+      "const": "block-lab/2"
+    },
+    "units": {
+      "const": "cube-side"
+    },
+    "origin": {
+      "const": "board center at surface"
+    },
+    "axes": {
+      "const": [
+        "right in default top view",
+        "down in default top view",
+        "up"
+      ]
+    },
+    "angle": {
+      "const": "clockwise from +x toward +y in degrees"
+    },
+    "board": {
+      "const": [
+        5,
+        5
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": false,
+      "prefixItems": [
+        {
+          "properties": {
+            "step": {
+              "const": 1
+            }
+          },
+          "$ref": "#/$defs/block"
+        },
+        {
+          "properties": {
+            "step": {
+              "const": 2
+            }
+          },
+          "$ref": "#/$defs/block"
+        },
+        {
+          "properties": {
+            "step": {
+              "const": 3
+            }
+          },
+          "$ref": "#/$defs/block"
+        },
+        {
+          "properties": {
+            "step": {
+              "const": 4
+            }
+          },
+          "$ref": "#/$defs/block"
+        },
+        {
+          "properties": {
+            "step": {
+              "const": 5
+            }
+          },
+          "$ref": "#/$defs/block"
+        }
+      ],
+      "allOf": [
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "white"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "yellow"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "red"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "green"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "color": {
+                "const": "black"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
