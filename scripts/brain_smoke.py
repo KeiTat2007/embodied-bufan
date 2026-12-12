@@ -4,7 +4,7 @@
 主办方的 API 是中国移动 MoMA 平台（广州移动提供），OpenAI 兼容的 /chat/completions 接口。
 地址和可用模型见主办方《合肥黑客松 CMCC-API DSH 配置文档》。本文件不含任何密钥：
   BRAIN_API_KEY   必填。组长向主办方领取，每组一个
-  BRAIN_MODEL     可选，默认 DeepSeek-V4-Flash；命令行 --model 优先
+  BRAIN_MODEL     可选，默认 deepseek-v4-flash（2026-12-12 实测选定）；命令行 --model 优先
   BRAIN_BASE_URL  可选，默认 https://moma.cmecloud.cn/tokenplan/v1
 
 用法：
@@ -12,9 +12,9 @@
   python3 scripts/brain_smoke.py ping      # 通不通、一次多久
   python3 scripts/brain_smoke.py decide    # 用 block-lab 示例布局考 4 道"下一步放哪块"，自动判对错
   python3 scripts/brain_smoke.py image     # 能不能看图（决定大脑能否直接看相机图）
-  python3 scripts/brain_smoke.py act "左肘转 0.1 弧度再回来"             # 大脑选动作，只打印，不动
-  python3 scripts/brain_smoke.py act "左肘转 0.1 弧度再回来" --execute   # 校验通过、现场确认后才让真机动
-  python3 scripts/brain_smoke.py decide --model GLM-5.3-Flash             # 换个模型比一比
+  python3 scripts/brain_smoke.py act "左肘转 0.1 弧度再回来"             # 旧方案的演练：大脑选动作，只打印，不动
+  # act --execute 会让真机动，属于旧方案，现在不要用：真机动作走主办方 lite-grasp（见 docs/最小验证.md）
+  python3 scripts/brain_smoke.py decide --model zhipu/glm-5.4             # 换个模型比一比，名字照 models 的输出抄
 """
 import argparse
 import base64
@@ -33,14 +33,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = os.path.join(os.path.dirname(HERE), "block-lab", "block-layout.example.json")
 
 DEFAULT_BASE_URL = "https://moma.cmecloud.cn/tokenplan/v1"   # 主办方配置文档给的 Base URL
-DEFAULT_MODEL = "DeepSeek-V4-Flash"                          # 配置文档示例里的模型
+DEFAULT_MODEL = "deepseek-v4-flash"   # /models 里的写法；配置文档写作 DeepSeek-V4-Flash，两种都能用
 
 HINTS = {
     401: "key 不对，或者没带上。检查 BRAIN_API_KEY",
     403: "key 没有这个模型的权限，或者额度用完了",
-    404: "地址或模型名不对。先跑 models 看可用模型，模型名要一字不差（含 Qwen/ 这类前缀）",
+    404: "地址或模型名不对。先跑 models，模型名照它列出的抄（带上 qwen/ 这类前缀）",
     429: "被限流或额度不足，等一会儿再试",
 }
+_NEEDS_TEMP1 = set()   # 只接受 temperature=1 的模型（例如 kimi/kimi-k3），第一次被拒后记下来
 
 
 # ---------------------------------------------------------------- 调接口
@@ -76,7 +77,10 @@ def _request(url, key, body=None, timeout=60):
         detail = _mask(e.read().decode("utf-8", "replace")[:400], key)
         hint = HINTS.get(e.code, "")
         raise RuntimeError(f"HTTP {e.code}：{detail}" + (f"\n提示：{hint}" if hint else "")) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except TimeoutError:
+        raise RuntimeError(f"等了 {timeout:.0f} s 没等到回复，模型可能在长时间思考。"
+                           "换个模型，或者加大 --timeout、加 --reasoning low") from None
+    except (urllib.error.URLError, OSError) as e:
         raise RuntimeError(f"连不上 {urllib.parse.urlsplit(url).netloc}：{e}") from None
     try:
         return json.loads(raw)
@@ -87,12 +91,21 @@ def _request(url, key, body=None, timeout=60):
 def chat(messages, opts):
     """发一次对话，返回 (回复正文, 耗时秒)。"""
     base, model, key = config(opts)
-    body = {"model": model, "messages": messages, "temperature": 0,
+    body = {"model": model, "messages": messages, "temperature": 1 if model in _NEEDS_TEMP1 else 0,
             "max_tokens": opts.max_tokens, "stream": False}
     if opts.reasoning:
         body["reasoning_effort"] = opts.reasoning   # 对应 DSH 里的"推理等级"
     t0 = time.time()
-    data = _request(base + "/chat/completions", key, body, opts.timeout)
+    try:
+        data = _request(base + "/chat/completions", key, body, opts.timeout)
+    except RuntimeError as e:
+        if body["temperature"] == 1 or not (str(e).startswith("HTTP 400") and "temperature" in str(e).lower()):
+            raise
+        _NEEDS_TEMP1.add(model)
+        print(f"提示：{model} 只接受 temperature=1，已改用 1 重发（同一道题的回答可能每次略有不同）", file=sys.stderr)
+        body["temperature"] = 1
+        t0 = time.time()
+        data = _request(base + "/chat/completions", key, body, opts.timeout)
     dt = time.time() - t0
     try:
         choice = data["choices"][0]
@@ -144,10 +157,10 @@ def cmd_models(opts):
         raise
     ids = sorted(str(m.get("id", "?")) for m in data.get("data", []) if isinstance(m, dict))
     print(f"接口：{urllib.parse.urlsplit(base).netloc}   key 可用，共 {len(ids)} 个模型（* 是当前模型）：")
-    for i in ids:
-        print(("  * " if i == model else "    ") + i)
-    if model not in ids:
-        print(f"注意：当前模型 {model} 不在列表里。检查 BRAIN_MODEL 或 --model，名字要一字不差")
+    for i in ids:   # 网关不分大小写（DeepSeek-V4-Flash 和 deepseek-v4-flash 都能用），比对时也不分
+        print(("  * " if i.lower() == model.lower() else "    ") + i)
+    if model.lower() not in {i.lower() for i in ids}:
+        print(f"注意：当前模型 {model} 不在列表里。检查 BRAIN_MODEL 或 --model，照上面的名字抄")
         return 1
     return 0
 
@@ -233,7 +246,7 @@ def cmd_image(opts):
     try:
         text, dt = chat(msg, opts)
     except RuntimeError as e:
-        if str(e).startswith("HTTP 4"):
+        if str(e).startswith("HTTP 400"):   # 401/403/429 等不是图片的问题，照常报错
             print(f"接口拒绝了图片：{e}\n结论（{model}）：不能看图。大脑只吃文字，看图全靠 PhysBrain。")
             return 1
         raise

@@ -47,7 +47,7 @@ flowchart TB
 | Windows 笔记本 | 写代码、查文档（可以用 Claude Code 辅助） | GitHub | 我们 |
 
 注意：
-- 主控电脑要同时能**上外网**（访问主办方 API）和**访问场馆局域网里的 PhysBrain**。[最小验证](docs/最小验证.md)的第 1、3 步会测这两项。
+- 主控电脑要同时能**上外网**（访问主办方 API）和**访问场馆局域网里的 PhysBrain**。[主办方 API 与 PhysBrain 检查](docs/最小验证.md)的第 1、2 步会测这两项。
 - 主办方 API 的 key、PhysBrain 的地址和 token 只写在主控电脑的 `~/local_env.sh` 里，**不进 git、不发群**。
 
 ### 图 2：一条指令怎么一层层变成电机转动
@@ -103,7 +103,7 @@ flowchart TB
 
 ## 感知、决策、执行：一块积木怎么搭上去
 
-> 状态（2026-12-12）：设计稿。大脑、眼睛、手各自的最小验证见 [docs/最小验证.md](docs/最小验证.md)；编排脚本和积木技能还没写，相机标定还没做。
+> 状态（2026-12-12）：设计稿。主办方 API 和 PhysBrain 的检查见 [docs/最小验证.md](docs/最小验证.md)；真机动作先走主办方 lite-grasp 的官方流程；布局检查已写（[harness/README.md](harness/README.md)），编排和其余积木技能还没写，相机标定还没做。
 >
 > **2026-12-12 更新**：调度改为由智能体软件（DSH、Qoder 等，接主办方 API）调用 skill，大模型负责长程规划和出错决策；下文的固定编排脚本降为兜底的 `build --auto`。定稿方案见 [docs/积木复现方案.md](docs/积木复现方案.md)。
 
@@ -196,7 +196,7 @@ sequenceDiagram
 
 | 环节 | 典型耗时 |
 |---|---|
-| 大脑决策一次 | 数秒（估计；最小验证第 1 步实测后填） |
+| 大脑决策一次 | 约 1.5 s（deepseek-v4-flash，2026-12-12 校园网实测；场馆网络下待复测） |
 | PhysBrain 定位一次 | 约 0.1 s；首次调用要冷启动 30–60 s，演示前先预热 |
 | 机械臂移动 20 cm | 至少 4 s：线速度上限 0.05 m/s，`speed_scale` 只能往下调 |
 | 夹爪全开 | 约 9 s；按物体宽度预张能省时间 |
@@ -216,25 +216,22 @@ sequenceDiagram
 
 依据：主办方《Prime Lite MCP 使用指南》v1.1（§1、§3）、《PhysBrain 1.5 选手使用说明》和参赛手册「赛事资源与开发要求」。
 
-## 最小验证
+## 上真机前的检查
 
-新方案能不能跑通，按 [docs/最小验证.md](docs/最小验证.md) 做。一共 6 步，约 45 分钟，全部在主控电脑上做，前 4 步不会让机器人动。
-
-| 步 | 验证什么 | 命令 |
+| 检查什么 | 怎么做 | 会动吗 |
 |---|---|---|
-| 0 | 准备：拉代码，在 `~/local_env.sh` 里写好 key | `git pull`、`source ~/local_env.sh` |
-| 1 | 大脑：key 能不能用、通不通、会不会按格式回答、能不能看图，顺便挑模型 | `python3 scripts/brain_smoke.py models`、`ping`、`decide`、`image` |
-| 2 | 小脑：`motion_server` 正常 | `python3 scripts/robot_smoke.py probe` |
-| 3 | 眼睛：PhysBrain 能在真机照片里找到积木 | 主办方示例 `hackathon_probe.py` + `physbrain_probe.py` |
-| 4 | 手：一个关节转一下再回来（**会动**） | `python3 scripts/robot_smoke.py wiggle` |
-| 5 | 闭环：大脑说一句，真机照做；说错了脚本能拦住（**会动**） | `python3 scripts/brain_smoke.py act "…" --execute` |
+| 主办方 API（大脑）和 PhysBrain（眼睛） | [docs/最小验证.md](docs/最小验证.md) 第 0–2 步：`scripts/brain_smoke.py` 和主办方的只读示例 | 不动 |
+| 布局能不能搭、按什么顺序搭 | `python3 -m harness.cli plan <布局> --text`，见 [harness/README.md](harness/README.md) | 不动 |
+| 真机抓放 | 主办方 lite-grasp 的官方流程：`preflight.sh ensure`，再用 DSH 抓一块积木、`place_block` 摞上去，收工用 `down`。步骤见 [docs/最小验证.md](docs/最小验证.md)「上真机：走官方流程」 | **会动** |
+
+旧版"最小验证"里手动起 `motion_server`、`robot_smoke.py wiggle`、`brain_smoke.py act --execute` 这三步已经删了：lite-grasp 会自己起控制栈，再手动起一份会和它冲突。
 
 ## 目录约定
 
 | 目录 | 内容 | 在哪运行 |
 |---|---|---|
 | `src/` | 我们自己的 ROS2 包 | 主控电脑（`colcon build`） |
-| `scripts/` | 编排、启动、测试脚本（现有 `brain_smoke.py`、`robot_smoke.py`，只用标准库） | 主控电脑 |
+| `scripts/` | 编排、启动、测试脚本（只用标准库）：`brain_smoke.py` 测主办方 API；`robot_smoke.py` 是旧方案的，现在不用 | 主控电脑 |
 | `prompts/` | 给大脑（主办方 API）的系统提示词、技能说明 | 主控电脑 |
 | `block-lab/` | 五色积木工作台（网页）和布局数据格式（新格式 `block-lab/3` 见 `layout-v3.md`） | 浏览器 |
 | `harness/` | 积木搭建的检查与编排程序：`python -m harness.cli plan` 等（见 `harness/README.md`） | 主控电脑；检查部分 Windows 也能跑 |
@@ -264,17 +261,21 @@ sequenceDiagram
 - 换行符由 `.gitattributes` 统一为 LF。`.sh` 文件如果是 CRLF，在 Ubuntu 上会报 `bad interpreter`。
 - **只用系统 Python**，不要建 venv 或 conda（主办方要求）。
 
-## 主控电脑：启动 MCP 服务
+## 主控电脑：MCP 服务
+
+**平时不用手动启动。** 主办方 lite-grasp 的 `up` 会自己用 `ros2 run` 起 `motion_server`（只监听本机 `127.0.0.1:8765`），收工用它的 `down`。再手动 `ros2 launch` 一份，就可能同时有两个 `motion_server` 往机械臂发指令，互相覆盖。
+
+只有不用 lite-grasp、单独调试 MCP 时才手动起，而且先确认 lite-grasp 的栈没在跑：
 
 ```bash
 cd ~/ws/lite_hackthon_repo
 source tools/env.sh                 # DDS 域由 select_domain.sh 设定，不要自己 export ROS_DOMAIN_ID
-ros2 node list                      # 先确认没有残留的同名节点
+ros2 node list                      # 先确认没有残留的同名节点，也没有 lite-grasp 起的 motion_server
 ros2 launch lite_mcp_server motion_server.launch.py   # 默认只监听本机 127.0.0.1:8765，不需要 token
 ```
 
 - 不要 `source` 带 `MCP_AUTH_TOKEN` 的文件。设了 token 以后，本机连接也必须带 token，主办方 lite-grasp 的客户端不带，会被拒。
-- **停止服务用 `./tools/safe_stop.sh`，不要按 Ctrl-C。**
+- **手动起的服务用 `./tools/safe_stop.sh` 停，不要按 Ctrl-C。**
 
 ## 以后：换 Claude 当大脑（可选，进度够再做）
 
