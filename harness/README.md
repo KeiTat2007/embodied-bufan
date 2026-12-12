@@ -77,7 +77,7 @@ B 按 [docs/B现场数据清单.md](../docs/B现场数据清单.md) 第 7 项用
 `unknown`（结果未知，已锁住），`next` 是建议的下一条命令。
 
 ```bash
-python3 -m harness.cli doctor                                  # 环境自检
+python3 -m harness.cli doctor                                  # 环境自检（含 pinocchio、官方 URDF、cv2）
 python3 -m harness.cli start <布局.json> --sim [场景.json]       # 模拟（replay），Windows 上也能跑
 python3 -m harness.cli start <布局.json> --live                 # 真机，只在主控电脑上
 python3 -m harness.cli observe [--file 观测.json]                # 看取料区

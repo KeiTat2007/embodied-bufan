@@ -65,6 +65,12 @@ class CliBuildTest(unittest.TestCase):
         code, out = run("down")
         self.assertEqual(code, 0, out)
 
+    def test_doctor_lists_kinematics_checks(self):
+        code, out = run("doctor")
+        names = [c["check"] for c in out["checks"]]
+        self.assertIn("pinocchio", names)
+        self.assertIn("numpy", names)
+
     def test_bad_pixels_are_input_errors(self):
         run("start", str(self.layout), "--sim")
         code, out = run("pick", "white-1", "--bbox", "[1,2,3]")

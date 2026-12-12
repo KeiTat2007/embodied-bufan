@@ -13,7 +13,7 @@ import shutil
 import sys
 from typing import Any, Callable, Dict, Tuple
 
-from . import actions, runner, store
+from . import actions, envcheck, runner, store
 from .approval import ENV_MODE
 from .board import BoardError, default_frame_path
 from .config import ConfigError, load_config
@@ -181,6 +181,8 @@ def cmd_doctor(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     skill, tried = find_live_skill()
     add("官方 lite-grasp", skill is not None,
         str(skill) if skill else f"没找到（模拟模式不需要）。找过：{'；'.join(tried)}；可用 {ENV_SKILL} 指定")
+    checks.extend(envcheck.check_kinematics(skill))
+    checks.extend(envcheck.check_vision_libs())
     add("ROS_DOMAIN_ID", bool(os.environ.get("ROS_DOMAIN_ID")) or None,
         os.environ.get("ROS_DOMAIN_ID") or "没设（真机模式由官方 preflight 处理）")
     gui = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and bool(shutil.which("zenity"))
