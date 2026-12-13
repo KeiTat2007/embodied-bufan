@@ -58,7 +58,7 @@ class FastConfigTest(unittest.TestCase):
         bad["fast.unknown_key"] = 1
         with self.assertRaises(ConfigError):
             parse_fast(nest(bad))
-        ok = parse_fast(nest(base))
+        ok = parse_fast({**nest(base), "phrases": dict(load_fast().phrases)})
         self.assertEqual(ok.as_dict(), base)
 
     def test_overrides_checked(self):

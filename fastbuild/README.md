@@ -1,7 +1,7 @@
 # fastbuild：改进版搭建流程（和 harness 平行）
 
 `harness/` 是基线版本：每块积木要看图的模型（或人）给 3 次像素输入、B 点 4 次弹窗。
-`fastbuild/` 是改进版本：**像素输入由颜色分割自动给，PhysBrain 做后备和核对，模型只在出错和拿不准时介入，放行合并**。
+`fastbuild/` 是改进版本：**PhysBrain 认块、颜色分割出几何（框、顶面中心、轮廓），DeepSeek 只做决策，两者对不上时由 B 在图上点选，放行合并**。
 两套代码互不影响：fastbuild 复用 harness 的布局、账本、规则检查、官方流程调用和模拟器，**没有改 harness 的任何文件**；运行记录也分开放（`~/.team_runs_fast/`）。
 同一个布局可以两边各跑一遍，用 `report` 对比耗时。
 
@@ -16,7 +16,8 @@
 | tri 的点 | 模型或人看腕部图给 | 颜色分割取顶面中心，另外带上 `--mask` 轮廓；没过就去掉轮廓重试一次，再不行才要人给 |
 | 腕部图里有两块同色 | 靠人分辨 | 用官方运动学把头部相机估的位置投影进腕部图，**同色几块一起整体平移配对**（头部相机的偏差对同一帧里的几块基本一样） |
 | grasp 的点 | 模型或人给 | 颜色分割自动给（预估点用 tri 的结果，误差几毫米） |
-| PhysBrain | 没接 | `pb_mode=1`：颜色分割找不到或拿不准时问它；`pb_mode=2`：头部图每次都问，和颜色分割交叉核对 |
+| PhysBrain | 没接 | 默认 `pb_mode=2`：头部图、腕部图每次都问它（一句话加图，给一个点），点要落在同色色块上才用那个色块；对不上就停下等 B 点选。它连不上或超时，只用颜色分割。`pb_mode=1`：只在颜色分割认不出时问 |
+| 停下要输入时谁给坐标 | 看图的模型或人 | **只由 B**：`pick <id> --click` 弹出那张图，B 用鼠标框或点；没有桌面时 B 口头给坐标。DeepSeek 不读图给坐标 |
 | 弹窗 | 每块 4 次（抓、放、悬停确认、复检） | 自动搭建开始时放行 1 次（含 up）；前 `hover_confirm_first` 块悬停确认；每块复检 1 次。出错就收回放行 |
 | 自动搭建 | 只在模拟里 | 模拟和真机都能用；真机默认一失败就停（`stop_on_fail`） |
 | tri 开头等 15 s | 官方固定 | 可选改短（`tri_settle_s`，默认不改；改之前要做重复性验收） |
@@ -32,6 +33,7 @@
 python3 -m fastbuild.cli check-config                      # 检查 config/fastbuild.yaml
 python3 -m fastbuild.cli doctor                            # 环境自检（不动机器人）
 python3 -m fastbuild.cli vision <图片> --kind head          # 在一张图上跑颜色分割，存标注图（不动机器人）
+python3 -m fastbuild.cli pb <图片> --color red              # 问一次 PhysBrain，看是否落在同色色块上（不动机器人）
 
 # 模拟（不连真机）
 python3 -m fastbuild.cli start block-lab/block-layout.v3.example.json --sim
@@ -42,6 +44,7 @@ python3 -m fastbuild.cli report --text
 python3 -m fastbuild.cli start <布局> --live --board <底板测点.json>
 python3 -m fastbuild.cli auto --max-blocks 1               # 一次搭一块，每块回报一次
 python3 -m fastbuild.cli status --text
+python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输入时：B 在弹出的图上框或点
 ```
 
 `auto` 停下来时看返回的 `status`：
@@ -49,7 +52,7 @@ python3 -m fastbuild.cli status --text
 | status | 意思 | 怎么办 |
 |---|---|---|
 | `done` | 搭完了，或者搭够了 `--max-blocks` 块 | 再 `auto` 接着搭；全部搭完就 `report`、`down` |
-| `need_input` | 视觉拿不准（`need.why` 写了原因，`need.annotated` 是标注图） | 看 `need.image`，按提示 `pick <id> --bbox ...` 或 `pick <id> --uv ...` 补一次，然后再 `auto`（放行保留） |
+| `need_input` | 视觉拿不准：PhysBrain 和颜色分割对不上，或都给不出（`need.why` 写了原因，`need.annotated` 是标注图） | B 运行 `pick <id> --click`，在弹出的图上框出积木或点顶面中心、回车；没有桌面时 B 看图口头给坐标，填 `pick <id> --bbox ...` / `--uv ...`。然后再 `auto`（放行保留） |
 | `failed` | 抓空、tri 不过等，已经自动收手 | 看 `message`；取料区摆得对不对、积木是否被碰歪。然后再 `auto`（会重新弹窗放行） |
 | `unknown` | 官方结果不确定，已锁住 | **不要重发**，`status`，请 B 看现场后 `resolve` |
 | `refused` | 规则不允许，或 B 没放行 | 看 `message` |
@@ -65,14 +68,16 @@ python3 -m fastbuild.cli status --text
    - 对每张图运行 `python3 -m fastbuild.cli vision <图片> --kind head`（腕部图用 `--kind wrist`），打开 `*_fast.png` 看每块积木是不是被框对、十字是不是在顶面中心。
    - 不对就改 `config/fastbuild.yaml` 的 `vision.colors`（H 是色相 0–360，S、V 是 0–1）。白色和黑色最容易出问题：白色看 `s_max`、`v_min`；黑色看 `v_max`，黑色积木顶面和侧面常连成一片，十字会偏，`tri` 不过时会停下要人点。
    - 场馆灯光下多拍几张（不同位置、有阴影的）都要框对。
-3. **摆取料区**：同色两块之间**至少隔 10 cm**，最好 15 cm，不要贴着别的积木。配对能分清同色，但隔得越开越稳。
-4. **模拟演练一遍**：`start <布局> --sim` → `auto`，确认 `report` 里 `要输入` 全是 0。
-5. **真机先一块**：`start <布局> --live` → `auto --max-blocks 1`。B 在弹窗里放行；第一块会悬停，B 看位置对不对再确认。搭好后复检。看 `report --text` 和 `~/.team_runs_fast/<编号>/vision/` 下的标注图。
-6. 顺利再 `auto` 搭剩下的；想更快再考虑 `tri_settle_s`（见下）。
+3. **测 PhysBrain**（不动机器人）：主控 `~/local_env.sh` 设好 `PB_URL`、`PB_TOKEN`，`doctor` 里 PhysBrain 那项要是 ok。拿第 2 步的几张真图各问几次：`python3 -m fastbuild.cli pb <图片> --color red`（腕部图加 `--kind wrist`；想试别的说法加 `--phrase "..."`），看输出里点是不是落在同色色块上、离顶面中心多少 px、每次多少秒，再打开 `*_pb.png` 看一眼。**又准又快就保持 `pb_mode: 2`；不准或常超时改成 1**（只在颜色分割认不出时问），不然会频繁停下等 B 点。
+4. **试一次点选窗口**：搭建前在主控桌面上确认 `python3 -c "import cv2"` 能用；auto 第一次停下要输入时就用 `pick <id> --click`。
+5. **摆取料区**：同色两块之间**至少隔 10 cm**，最好 15 cm，不要贴着别的积木。配对能分清同色，但隔得越开越稳。
+6. **模拟演练一遍**：`start <布局> --sim` → `auto`，确认 `report` 里 `要输入` 全是 0。
+7. **真机先一块**：`start <布局> --live` → `auto --max-blocks 1`。B 在弹窗里放行；第一块会悬停，B 看位置对不对再确认。搭好后复检。看 `report --text` 和 `~/.team_runs_fast/<编号>/vision/` 下的标注图。
+8. 顺利再 `auto` 搭剩下的；想更快再考虑 `tri_settle_s`（见下）。
 
 ## 用 DSH 跑（模型只做决策）
 
-最上层用 DSH（接主办方 API）按 [skills/fast-build/SKILL.md](../skills/fast-build/SKILL.md) 操作：循环 `auto --max-blocks 1`，停下来时看图补框或点，失败和结果未知时转告用户。fastbuild 的 Python 代码本身不调大模型。
+最上层用 DSH（接主办方 API）按 [skills/fast-build/SKILL.md](../skills/fast-build/SKILL.md) 操作：循环 `auto --max-blocks 1`；停下要输入时请 B 用 `pick <id> --click` 点选（**模型不自己读图给坐标**）；失败和结果未知时转告用户。fastbuild 的 Python 代码本身不调大模型。
 
 - **搭建时 DSH 只放 fast-build 这一个 skill**：不要同时加载官方 lite-grasp 的 `SKILL.md`（触发词和 fast-build 重叠，模型若直接调官方步骤，会改掉官方 `.grab_state.json`，fastbuild 的账本就跟不上，比如不知道手里拿着积木），也不要同时放 harness 的 6 个 `block-*`。
 - 标定和第一次官方抓放，用 DSH 打开官方工作区 `lite_ws`（官方 skill 在 `lite_ws/.dsh/skills/`）；搭建时用 DSH 打开 team-repo，并确认 `~/.dsh/skills/` 下没有 lite-grasp。
@@ -86,7 +91,10 @@ python3 -m fastbuild.cli status --text
 - `fast.stop_on_fail`：真机一失败就停（默认 1）。
 - `fast.max_blocks_per_call`：一次 `auto` 最多搭几块（默认 0 = 搭完）。
 - `fast.tri_settle_s`：`tri` 开头的等待秒数，`null` = 官方的 15 s。设了数字后，fastbuild 调官方脚本时会把 `fastbuild/sitepatch/` 放到 `PYTHONPATH` 最前面，Python 启动时把官方 `refine_target_by_tri` 的 `settle_s` 默认值换掉；**不改官方文件**。改之前必须按 `docs/抓放误差排查与修正.md` 第 5 步，用同一块积木 `tri` 三次，两两相差不超过 5 mm。
-- `fast.pb_mode`：0 不用 PhysBrain；1 拿不准时才问（默认）；2 头部图每次都问。PhysBrain 的地址和 token 从环境变量 `PB_URL`、`PB_TOKEN` 读（写在主控的 `~/local_env.sh`，**不要写进仓库**）。
+- `fast.pb_mode`：0 不用 PhysBrain；1 颜色分割认不出或同色分不清时才问；2 头部图和腕部图每次都问（默认），对不上就停下等 B 点选。PhysBrain 的地址和 token 从环境变量 `PB_URL`、`PB_TOKEN` 读（写在主控的 `~/local_env.sh`，**不要写进仓库**）。没设 `PB_URL` 时只用颜色分割。
+  - 腕部图里有几块同色积木时，"是哪一块"由投影配对决定；PhysBrain 指到另一块同色积木不算对不上（它不知道哪块是刚才 tri 的那块），只记在事件里。
+- `pb.accept_alone`：颜色分割一块都没找到时，是否直接用 PhysBrain 的点（默认 0：不用，停下等 B；头部图还要 `vision.head_block_px` 才能画框）。
+- `phrases.head`、`phrases.wrist`：问 PhysBrain 的话，`{color}` 换成英文颜色名。默认 `the {color} cube`、`the top face of the {color} cube`。
 - `fast.projector`、`fast.detect_others`：同色配对用的投影和"先 detect 其他同色积木"。关掉以后，腕部图里只有一块同色积木才会自动选。
 - `vision.*`：颜色阈值、面积范围、配对容差等，每项的意思见注释。
 
@@ -95,7 +103,7 @@ python3 -m fastbuild.cli status --text
 | 文件 | 作用 |
 |---|---|
 | `vision.py` | 颜色分割（只用 numpy；有 cv2 或 scipy 时连通域更快）：色块、外框、顶面中心、轮廓 |
-| `pixels.py` | 决定给官方流程的框和点：头部候选排序、腕部同色配对、PhysBrain 后备 |
+| `pixels.py` | 决定给官方流程的框和点：PhysBrain 认块、颜色分割出几何、头部候选排序、腕部同色配对 |
 | `physbrain.py` | PhysBrain MCP 客户端（只用标准库）：`pb_locate`、忙时按 `retry_after_s` 等 |
 | `wristproj.py` | 用官方运动学把世界点投影到腕部图（只读一次关节角，不发运动指令） |
 | `flow.py` | 抓（自动给像素、换候选、tri 重试）、放（悬停只在前几块）、自动搭建（合并放行） |
@@ -103,11 +111,13 @@ python3 -m fastbuild.cli status --text
 | `simcam.py` | 模拟器的相机：在 harness 模拟器外面包一层，渲染真的头部图和腕部图（含头部相机 5 cm 偏差、夹爪手指） |
 | `sitepatch/sitecustomize.py` | 可选的 tri 等待时间补丁（只有设了 `tri_settle_s` 才生效） |
 | `timing.py` | 耗时报表；harness 的搭建也能看：`report <编号> --root ~/.team_runs` |
+| `clicker.py` | `pick <id> --click` 的点选窗口（OpenCV）：B 拖框或点一下、回车确认、Esc 取消 |
 | `cli.py` | 命令行 |
 
 ## 还没验证的
 
 - 颜色阈值是按合成图定的，场馆灯光下一定要用真图重调（上面第 2 步）。
 - 腕部投影（`wristproj.py`）的坐标约定按官方 `tri` 的代码核对过（射线 = `Rc @ 去畸变像素`），但没在真机上跑过；跑不起来时会退回"只有一块同色才自动选"，不会乱选。
-- PhysBrain 客户端只对本地假服务测过，没连过场馆的 PhysBrain。
+- PhysBrain 客户端只对本地假服务测过，没连过场馆的 PhysBrain；`pb_mode=2` 的"认块 + 对不上就停"只在合成图和假服务上测过。
+- 点选窗口（`clicker.py`）只用假点选测过流程，没在主控桌面上真弹过。
 - `tri_settle_s` 补丁只对假模块测过。

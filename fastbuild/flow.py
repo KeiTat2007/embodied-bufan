@@ -60,8 +60,10 @@ def _revoke(ctx: FastCtx, why: str) -> None:
 # ---------------- pick ----------------
 
 def cmd_pick(ctx: FastCtx, tid: str, bbox: Optional[List[float]] = None, uv: Optional[List[float]] = None,
-             preapproved: bool = False) -> Dict[str, Any]:
+             preapproved: bool = False, by: Optional[str] = None) -> Dict[str, Any]:
     b = ctx.build
+    if by and (bbox is not None or uv is not None):
+        _ev(ctx, "manual_input", target=tid, by=by, bbox=bbox, uv=uv)
     source = None
     try:
         b.require_not_blocked()
@@ -101,10 +103,40 @@ def cmd_pick(ctx: FastCtx, tid: str, bbox: Optional[List[float]] = None, uv: Opt
 
 def _need(ctx: FastCtx, a: Dict[str, Any], kind: str, image: Optional[str], hint: str, why: str,
           annotated: Optional[str] = None, suggested: Any = None) -> Dict[str, Any]:
+    """停下等输入。坐标只由 B 给：pick <id> --click 弹出这张图让 B 框或点；没有桌面时 B 看图口头给，
+    再用 --bbox / --uv 原样填。模型（DeepSeek）不自己读图给坐标。"""
     r = A._need(ctx, a, kind, image, hint, suggested, extra=f"自动给不出（{why}）。")
+    tid = a["target"]
+    arg = "--bbox '[x0,y0,x1,y1]'" if kind == "bbox" else "--uv '[u,v]'"
+    act = "框出一块积木" if kind == "bbox" else "点积木顶面中心"
+    r["message"] = (f"自动给不出（{why}）。需要{'框' if kind == 'bbox' else '像素点'}：{hint}。"
+                    f"请 B 运行 pick {tid} --click，在弹出的图上{act}（回车确认）；"
+                    f"没有桌面时由 B 看图给坐标，原样填进 pick {tid} {arg}。")
+    r["next"] = [f"pick {tid} --click", f"pick {tid} {arg}（坐标由 B 给）", "retreat"]
     r["need"]["annotated"] = annotated
-    _ev(ctx, "need_input", target=a["target"], need_kind=kind, why=why)
+    r["need"]["by"] = "B"
+    _ev(ctx, "need_input", target=tid, need_kind=kind, why=why)
     return r
+
+
+def pending_need(ctx: FastCtx) -> Optional[Dict[str, Any]]:
+    """当前抓取停在哪个要输入的阶段：{"target", "kind", "image", "annotated", "hint"}；没有返回 None。"""
+    a = ctx.build.action
+    if not a or a.get("kind") != "pick":
+        return None
+    d = a.get("data") or {}
+    color = ctx.build.target(a["target"])["color"]
+    st = a.get("stage")
+    if st == "need_bbox":
+        return {"target": a["target"], "kind": "bbox", "image": d.get("head_image"),
+                "annotated": d.get("head_annotated"), "hint": f"头部图：框出取料区里一块 {color} 积木"}
+    if st == "need_uv_tri":
+        return {"target": a["target"], "kind": "uv", "image": d.get("demo_image"),
+                "annotated": (d.get("tri_auto") or {}).get("annotated"), "hint": f"腕部图：点 {color} 积木顶面中心"}
+    if st == "need_uv_grasp":
+        return {"target": a["target"], "kind": "uv", "image": d.get("pre_image"),
+                "annotated": (d.get("grasp_auto") or {}).get("annotated"), "hint": f"腕部图：点 {color} 积木顶面中心"}
+    return None
 
 
 def _world_of(cw: Any, z_top: Any, edge_m: Optional[float]) -> Optional[List[float]]:

@@ -1,7 +1,7 @@
 ---
 name: fast-build
-description: 改进版自动搭积木（fastbuild）。按布局一块一块抓、放、复检；框和像素点由颜色分割自动给，PhysBrain 做后备，只有视觉拿不准、失败或结果未知时才停下来交给你。开始时 B 在弹窗里放行一次。
-whenToUse: 用户要按布局自动搭积木、要比 harness 逐步调用更快时加载。auto 返回 need_input 要补框或像素点、返回 failed 或 unknown 要处理时也用它。
+description: 改进版自动搭积木（fastbuild）。按布局一块一块抓、放、复检；PhysBrain 认块、颜色分割给框和像素点，你只做决策（搭下一块、停下、叫 B），不读图给坐标。开始时 B 在弹窗里放行一次。
+whenToUse: 用户要按布局自动搭积木、要比 harness 逐步调用更快时加载。auto 返回 need_input、failed、unknown 要处理时也用它。
 ---
 
 # fast-build：改进版自动搭建（会动）
@@ -23,12 +23,13 @@ python3 -m fastbuild.cli report --text                                # 耗时
 ## 按 auto 的 status 处理
 
 - `done`：这块搭好、复检 PASS 了。还有没搭的就再 `auto --max-blocks 1`；`next` 里有 `report`、`down` 说明全部搭完。
-- `need_input`：视觉拿不准。`need.why` 是原因，`need.image` 是要看的图，`need.annotated` 是程序画了候选框的图。
-  - `need.kind == "bbox"`：在**头部图**的**取料区**里框出**一块** `need.hint` 说的颜色的积木，运行
-    `python3 -m fastbuild.cli pick <id> --bbox '[x0,y0,x1,y1]'`。
-  - `need.kind == "uv"`：在**腕部图**上点目标积木**顶面中心**，运行 `python3 -m fastbuild.cli pick <id> --uv '[u,v]'`。
-    图里有两块同色时，选离图像中心（夹爪正下方）更近、并且和头部图里那块位置对得上的。
-  - `pick` 返回 `done` 后再运行 `auto` 接着搭（放行保留，不会再弹窗）。`pick` 又返回 `need_input` 就照样再补。
+- `need_input`：视觉拿不准（PhysBrain 和颜色分割对不上，或都给不出）。`need.why` 是原因，`need.image` 是要标的图，`need.annotated` 是程序画了候选框的图。
+  - **你不要自己看图给坐标。** 坐标只由 B 给。告诉用户 `need.why`，请 B 到主控电脑前，然后运行
+    `python3 -m fastbuild.cli pick <id> --click`：会弹出那张图，B 用鼠标框出积木（`need.kind == "bbox"`）或点积木顶面中心（`need.kind == "uv"`），回车确认。
+  - 返回"弹不出点选窗口"（没有桌面）时：请 B 看 `need.image` 后在对话里说出坐标，你**原样照抄**进
+    `pick <id> --bbox '[x0,y0,x1,y1]'` 或 `pick <id> --uv '[u,v]'`。B 没给坐标就不要填。
+  - B 取消了点选：问用户要不要重来（再 `--click`）还是放弃这块（`retreat`）。
+  - `pick` 返回 `done` 后再运行 `auto` 接着搭（放行保留，不会再弹窗）。`pick` 又返回 `need_input` 就照样再请 B 点。
 - `failed`：已经自动收手。把 `message` 告诉用户，问 B 积木是不是被碰歪了、取料区摆得对不对；然后可以再 `auto`（会重新弹窗放行）。
 - `unknown`：**不要重发任何动作命令**。运行 `status --text`，把情况告诉用户，请 B 到现场看实际情况后运行 `python3 -m fastbuild.cli resolve`（B 在弹窗里选）。
 - `refused`：规则不允许或 B 没放行。把 `message` 原样告诉用户，不要换个命令绕过去。
@@ -38,6 +39,7 @@ python3 -m fastbuild.cli report --text                                # 耗时
 - 不要直接调 `run_grab_flow.sh`、`grab_flow.py`、`ros2` 或机械臂接口；不要手动起 `motion_server`。
 - 不要改 `fastbuild/`、`harness/` 的代码来"让它能跑"；参数只改 `config/fastbuild.yaml`、`config/tuning.yaml`，改之前读 `fastbuild/README.md`。
 - 不要替 B 点弹窗，不要设 `HARNESS_APPROVAL=tty` 然后自己回答。
+- 不要自己读图估坐标填 `--bbox`/`--uv`；坐标只来自 B（`--click`，或 B 在对话里说出的数字）。
 
 ## 成功的样子
 
@@ -49,7 +51,7 @@ python3 -m fastbuild.cli report --text                                # 耗时
 
 ```json
 {"ok": false, "status": "need_input",
- "message": "自动搭建停下，等输入：自动给不出（有两块 red 都说得通（离预估点 150 px 和 210 px，同色配对也分不出），分不清是哪块）。需要像素点：在腕部图像（demo 位）上点目标积木顶面的中心。看图后运行 pick red-1 --uv '[u,v]' 补完后运行 auto 接着搭（放行保留）。",
- "need": {"kind": "uv", "image": ".../wrist_demo_3.jpg", "annotated": ".../vision/008_tri_red_none.png", "hint": "..."},
- "next": ["pick red-1 --uv '[u,v]'", "retreat", "auto"]}
+ "message": "自动搭建停下，等输入：自动给不出（PhysBrain 指的点 [702, 388] 不在任何 red 色块上，和颜色分割对不上（可能阈值不对，或它指错了））。需要像素点：在腕部图像（demo 位）上点目标积木顶面的中心。请 B 运行 pick red-1 --click，在弹出的图上点积木顶面中心（回车确认）；……",
+ "need": {"kind": "uv", "image": ".../wrist_demo_3.jpg", "annotated": ".../vision/008_tri_red_none.png", "hint": "...", "by": "B"},
+ "next": ["pick red-1 --click", "pick red-1 --uv '[u,v]'（坐标由 B 给）", "retreat", "auto"]}
 ```

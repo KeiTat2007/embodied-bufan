@@ -15,8 +15,13 @@ fast:
   # tri 开头固定等待的秒数（官方 15 s）。null = 不改，用官方的 15 s。
   # 改小之前必须按 docs/抓放误差排查与修正.md 第 5 步做三次重复性验收（两两相差不超过 5 mm）。
   tri_settle_s: null
-  # PhysBrain 用法：0 = 不用；1 = 颜色分割找不到或拿不准时才问；2 = 头部图每次都问一次做交叉核对。
-  pb_mode: 1
+  # PhysBrain 用法（分工：PhysBrain 认块，颜色分割出框、顶面中心和轮廓，DeepSeek 只做决策）：
+  #   0 = 不用；
+  #   1 = 颜色分割认不出、或同色积木分不清时才问；
+  #   2 = 头部图和腕部图每次都问。PhysBrain 指的点要落在同色色块上；对不上就停下，等 B 在图上点选
+  #       （pick <id> --click）。PhysBrain 连不上、超时、说没找到时，只用颜色分割，不停。
+  # 现场先用几张真图测 PhysBrain 准不准、快不快：准就用 2，不准改回 1。
+  pb_mode: 2
   # 1 = 真机上用官方运动学把头部相机估计的目标位置投影到腕部图，用来在同色积木里认出目标。
   projector: 1
   # 1 = 头部图里有同色的其他积木时，先对它们各 detect 一次（不动机械臂，每次几秒），
@@ -64,7 +69,17 @@ vision:
     black:  {h_lo: 0,   h_hi: 360, s_min: 0.0,  s_max: 0.45, v_min: 0.0,  v_max: 0.22}
 
 pb:
+  # 1 = 颜色分割一块都没找到时，直接用 PhysBrain 的点（没有色块就没法核对是不是落在顶面，
+  #     头部图还要 vision.head_block_px 才能画框）；0 = 停下等 B 点选。
+  accept_alone: 0
   # 单次 pb_locate 的超时（秒）。
   timeout_s: 20
   # 服务忙（所有队共用一张 GPU）时最多再等多久（秒），超过就放弃这次询问。
   busy_wait_max_s: 30
+
+# 问 PhysBrain 的话（英文效果更稳；{color} 会换成 red、yellow、green、white、black）。
+# 腕部图里有几块同色积木时，"是哪一块"由投影配对决定（PhysBrain 不知道哪块是 tri 测过的那块），
+# PhysBrain 在这里负责确认"这个色块确实是一块积木"。改了要在现场真图上试。
+phrases:
+  head: "the {color} cube"
+  wrist: "the top face of the {color} cube"

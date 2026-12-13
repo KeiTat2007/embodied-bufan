@@ -172,7 +172,8 @@ class WristPairing(unittest.TestCase):
         if V.backend()["read"].startswith("numpy"):
             self.skipTest("没有 cv2 或 PIL，存不了 png")
         pb = FakePB((641, 359))
-        pk = Pixels(self.f, self.tmp / "v", pb=pb).wrist_point(png, "red", [[640, 360]], "tri")
+        f = self.f.with_overrides({"pb.accept_alone": 1})      # 默认不单独用 PhysBrain 的点
+        pk = Pixels(f, self.tmp / "v", pb=pb).wrist_point(png, "red", [[640, 360]], "tri")
         self.assertEqual(pb.calls, 1)
         self.assertTrue(pk.ok)
         self.assertEqual(pk.source, "physbrain")

@@ -1,7 +1,13 @@
 """自动给官方流程补像素输入：头部图的框（detect）、腕部图的点（tri、grasp）和 tri 的轮廓（--mask）。
 
-顺序：颜色分割为主；PhysBrain 在颜色分割找不到、或按 pb_mode=2 每次核对时才问；两样都给不出
-（或者同色积木离得太近、分不清是哪块）就返回 ok=false，由流程停下来要人或模型给（need_input）。
+分工：PhysBrain 认块（用一句话加图给一个点），颜色分割出几何（框、顶面中心、轮廓）。
+- pb_mode=2：每张图都问 PhysBrain，它指的点要落在同色色块上，用那个色块；对不上就停下（need_input），
+  由 B 在图上点选（pick <id> --click）。PhysBrain 连不上、超时、说没找到，算"没意见"，只用颜色分割。
+- pb_mode=1：颜色分割认不出、或同色积木分不清时才问。
+- 腕部图里有几块同色积木时，"是哪一块"由投影配对决定：PhysBrain 不知道哪块是刚才 detect/tri 的那块，
+  它指到另一块同色积木不算对不上，只记下来。
+- 颜色分割一块都没找到时，PhysBrain 的点默认不单独用（没有色块就没法核对是不是落在顶面），
+  pb.accept_alone=1 才用。
 
 每次决定都把标注图存到搭建目录的 vision/ 下，方便事后看为什么选了这块。
 """
@@ -55,11 +61,18 @@ class Pixels:
         return V.find_blobs(rgb, self._cp(), kind, lo, hi, f["vision.open_iter"], f["vision.top_split_dv"],
                             f["vision.border_margin_px"], colors=[color])[color]
 
-    def _ask_pb(self, image: str, phrase: str) -> Optional[Dict[str, Any]]:
+    def _ask_pb(self, image: str, kind: str, color: str) -> Optional[Dict[str, Any]]:
+        """问一次 PhysBrain。没配、不用、图是 .npy 时返回 None；问了就返回 {"ok", "point", "reason", ...}。"""
         if self.pb is None or self.f["fast.pb_mode"] == 0 or Path(image).suffix.lower() == ".npy":
             return None
-        loc = self.pb.locate(image, phrase)
-        return loc.to_dict()
+        phrase = self.f.phrase(kind, color)
+        try:
+            loc = self.pb.locate(image, phrase)
+        except Exception as exc:  # noqa: BLE001 - PhysBrain 出任何错都只当"没意见"
+            return {"ok": False, "point": None, "reason": f"{type(exc).__name__}: {exc}", "phrase": phrase}
+        d = loc.to_dict()
+        d["phrase"] = phrase
+        return d
 
     def _save_annot(self, tag: str, rgb, boxes, points) -> Optional[str]:
         self.n += 1
@@ -84,27 +97,42 @@ class Pixels:
             cands.sort(key=lambda c: (0 if V.point_in_bbox(prefer, c["bbox"]) else 1, -c["area"]))
         pb = None
         note = ""
+        dropped: List[Dict[str, Any]] = []
         mode = self.f["fast.pb_mode"]
         if mode == 2 or (mode == 1 and not cands):
-            pb = self._ask_pb(image, f"the {color} cube")
+            pb = self._ask_pb(image, "head", color)
             if pb and pb["ok"]:
                 pt = pb["point"]
                 hit = [i for i, c in enumerate(cands) if V.dist_to_bbox(pt, c["bbox"]) <= self.f["vision.pb_agree_px"]]
                 if hit:
+                    # 它认的那块排第一；其他同色色块留着（detect 不过时换下一块、腕部配对也要用）
                     c = cands.pop(hit[0])
                     c["source"] = "color+physbrain"
                     cands.insert(0, c)
-                elif not cands and self.f["vision.head_block_px"]:
-                    s = float(self.f["vision.head_block_px"])
-                    bb = [max(0, pt[0] - 0.75 * s), max(0, pt[1] - 0.75 * s), min(Ww, pt[0] + 0.75 * s),
-                          min(Hh, pt[1] + 1.25 * s)]
-                    cands.append({"bbox": [int(round(x)) for x in bb], "top": pt, "area": None, "source": "physbrain"})
-                    note = "颜色分割没找到，用 PhysBrain 的点画了框"
-                elif cands:
-                    note = f"PhysBrain 指的点 {pt} 不在任何 {color} 色块上（可能阈值不对，或它指错了）"
+                elif not cands:
+                    if self.f["pb.accept_alone"] and self.f["vision.head_block_px"]:
+                        s = float(self.f["vision.head_block_px"])
+                        bb = [max(0, pt[0] - 0.75 * s), max(0, pt[1] - 0.75 * s), min(Ww, pt[0] + 0.75 * s),
+                              min(Hh, pt[1] + 1.25 * s)]
+                        cands.append({"bbox": [int(round(x)) for x in bb], "top": pt, "area": None,
+                                      "source": "physbrain"})
+                        note = "颜色分割没找到，用 PhysBrain 的点画了框"
+                    else:
+                        note = (f"颜色分割没找到 {color} 积木，PhysBrain 指了 {[round(x) for x in pt]}，"
+                                f"没有色块核对，不单独用它（pb.accept_alone=0 或没填 vision.head_block_px）")
+                else:
+                    # pb_mode=2 时对不上就停下：可能阈值不对、也可能它指错了，交给 B 看图
+                    note = (f"PhysBrain 指的点 {[round(x) for x in pt]} 不在任何 {color} 色块上，"
+                            f"和颜色分割对不上（可能阈值不对，或它指错了）")
+                    pb["disagree"] = True
+                    dropped = cands
+                    cands = []
+            elif pb is not None:
+                pb["no_opinion"] = True
         if not cands and not note:
             note = f"头部图里没找到 {color} 积木" + ("" if pb is None else f"；PhysBrain：{pb.get('reason')}")
-        ann = self._save_annot(f"head_{color}", rgb, [(c["bbox"], V.MARK_RGB[color]) for c in cands],
+        shown = cands if cands else (dropped if pb and pb.get("disagree") else [])
+        ann = self._save_annot(f"head_{color}", rgb, [(c["bbox"], V.MARK_RGB[color]) for c in shown],
                                [(pb["point"], (255, 255, 255))] if pb and pb.get("ok") else [])
         return {"cands": cands, "pb": pb, "note": note, "annotated": ann,
                 "seconds": round(time.monotonic() - t0, 3)}
@@ -227,19 +255,39 @@ class Pixels:
                     detail["dist_px"] = round(s0, 1)
                     detail["pair_cost"] = c0
         pb = None
-        if chosen is None and f["fast.pb_mode"] >= 1:
-            pb = self._ask_pb(image, f"the {color} cube")
+        mode = f["fast.pb_mode"]
+        if mode == 2 or (mode == 1 and chosen is None):
+            pb = self._ask_pb(image, "wrist", color)
             if pb and pb["ok"]:
                 pt = pb["point"]
-                if E is None or math.hypot(pt[0] - ref[0], pt[1] - ref[1]) <= match:
-                    owner = next((b for b in cands if V.point_in_bbox(pt, b.bbox, 4)), None)
-                    if owner is not None:
-                        chosen, source = owner, "physbrain+color"
-                    elif not cands:
-                        detail.update(pb=pb)
-                        self._save_annot(f"{phase}_{color}", rgb, [], [(pt, (255, 255, 255))])
-                        return Pick(True, [round(pt[0], 1), round(pt[1], 1)], None, "physbrain",
-                                    "颜色分割没找到，用 PhysBrain 的点", {**detail, "seconds": round(time.monotonic() - t0, 3)})
+                near = E is None or math.hypot(pt[0] - ref[0], pt[1] - ref[1]) <= match
+                owner = next((b for b in cands if V.point_in_bbox(pt, b.bbox, 4)), None)
+                if chosen is not None:
+                    if owner is chosen:
+                        source = "color+physbrain"
+                    elif owner is not None:
+                        # 指到另一块同色积木：它不知道哪块是 detect/tri 过的那块，按配对的结果走
+                        pb["other_same_color"] = True
+                        detail["note"] = "PhysBrain 指的是另一块同色积木，按投影配对选的这块"
+                    else:
+                        pb["disagree"] = True
+                        why = (f"PhysBrain 指的点 {[round(x) for x in pt]} 不在任何 {color} 色块上，"
+                               f"和颜色分割对不上（可能阈值不对，或它指错了）")
+                        chosen = None
+                elif owner is not None and near:
+                    chosen, source = owner, "physbrain+color"
+                elif not cands and near and f["pb.accept_alone"]:
+                    detail.update(pb=pb)
+                    self._save_annot(f"{phase}_{color}", rgb, [], [(pt, (255, 255, 255))])
+                    return Pick(True, [round(pt[0], 1), round(pt[1], 1)], None, "physbrain",
+                                "颜色分割没找到，用 PhysBrain 的点", {**detail, "seconds": round(time.monotonic() - t0, 3)})
+                elif not cands:
+                    why = (f"{why}；PhysBrain 指了 {[round(x) for x in pt]}，没有色块核对，不单独用它"
+                           f"（pb.accept_alone=0）" if near else f"{why}；PhysBrain 指的点离预估点太远")
+                else:
+                    why = f"{why}；PhysBrain 指的点 {[round(x) for x in pt]} 也没帮上（不在候选色块上或离预估点太远）"
+            elif pb is not None:
+                pb["no_opinion"] = True
         detail["pb"] = pb
         marks = [(ref, (255, 255, 255))] + [(o, (160, 160, 160)) for o in others if in_view(o)]
         if chosen is None:

@@ -3,9 +3,11 @@
     python3 -m fastbuild.cli start <布局> --sim [场景.json]     # 模拟
     python3 -m fastbuild.cli start <布局> --live                # 真机（主控 Ubuntu）
     python3 -m fastbuild.cli auto [--max-blocks N]               # 自动搭：开始时放行一次
-    python3 -m fastbuild.cli pick <id> [--bbox ...|--uv ...]     # auto 停下要输入时补
+    python3 -m fastbuild.cli pick <id> --click                   # auto 停下要输入时，B 在弹出的图上框或点
+    python3 -m fastbuild.cli pick <id> [--bbox ...|--uv ...]     # 没有桌面时，B 看图口头给坐标
     python3 -m fastbuild.cli status [--text]
     python3 -m fastbuild.cli vision <图片> --kind head|wrist      # 现场调颜色阈值（不动机器人）
+    python3 -m fastbuild.cli pb <图片> --color red [--kind wrist] # 现场测 PhysBrain（不动机器人）
     python3 -m fastbuild.cli report [--text]                     # 耗时报表
 
 退出码和 harness 一样：0 完成；1 没成功或被拒绝；2 输入或环境有问题；3 等输入；4 结果未知、已锁住。
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
@@ -26,7 +29,7 @@ from harness.layout import LayoutFormatError
 from harness.ledger import recent_events
 from harness.official import OfficialError
 
-from . import flow, runtime, timing
+from . import clicker, flow, runtime, timing
 from . import vision as V
 from .config import load_fast
 from .physbrain import PhysBrain
@@ -104,12 +107,35 @@ def cmd_status(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
 
 
 def cmd_pick(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
+    if args.click and (args.bbox or args.uv):
+        return _err("--click 和 --bbox/--uv 只能用一个")
     try:
         bbox = A.parse_pixels(args.bbox, "bbox")
         uv = A.parse_pixels(args.uv, "uv")
     except ValueError as exc:
         return _err(str(exc))
-    return _with_ctx(f"pick {args.id}", lambda c: flow.cmd_pick(c, args.id, bbox, uv), args)
+    if not args.click:
+        by = "typed" if (bbox is not None or uv is not None) else None
+        return _with_ctx(f"pick {args.id}", lambda c: flow.cmd_pick(c, args.id, bbox, uv, by=by), args)
+
+    def run(c: runtime.FastCtx) -> Dict[str, Any]:
+        need = flow.pending_need(c)
+        if need is None or need["target"] != args.id:
+            return A.result(c, A.REFUSED, f"{args.id} 现在不需要框或像素点（只有 auto/pick 停下要输入时才用 --click）。"
+                                          f"先看 status。", next=["status", "auto"])
+        if not need.get("image"):
+            return A.result(c, A.REFUSED, "找不到要标的图（记录里没有图片路径），改由 B 看图给坐标用 --bbox/--uv。")
+        try:
+            got = clicker.CLICKER(need["kind"], need["image"], need["hint"], need.get("annotated"))
+        except clicker.ClickError as exc:
+            return A.result(c, A.REFUSED, f"弹不出点选窗口：{exc}。改由 B 看图 {need['image']} 给坐标，"
+                                          f"用 pick {args.id} {'--bbox' if need['kind'] == 'bbox' else '--uv'}。")
+        if got is None:
+            return A.result(c, A.REFUSED, "B 取消了点选，什么都没做。", next=[f"pick {args.id} --click", "retreat"])
+        return flow.cmd_pick(c, args.id, got if need["kind"] == "bbox" else None,
+                             got if need["kind"] == "uv" else None, by="B_click")
+
+    return _with_ctx(f"pick {args.id} --click", run, args)
 
 
 def cmd_auto(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
@@ -144,6 +170,46 @@ def cmd_vision(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     return 0, {"ok": True, "status": "done", "kind": args.kind, "size": [Ww, Hh], "seconds": round(dt, 3),
                "counts": counts, "blobs": out, "annotated": saved, "backend": V.backend(),
                "message": f"找到 " + "，".join(f"{c} {n}" for c, n in counts.items()) + f"。标注图：{saved}"}
+
+
+def cmd_pb(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
+    """现场测 PhysBrain（不动机器人）：同一张图问它一次、跑一次颜色分割，看点是不是落在同色色块上、花多久。"""
+    try:
+        f = load_fast(args.fast_config)
+        rgb = V.load_image(args.image)
+    except (ConfigError, V.ImageError) as exc:
+        return _err(str(exc))
+    pb = PhysBrain.from_env(f["pb.timeout_s"], f["pb.busy_wait_max_s"])
+    if pb is None:
+        return _err("没设 PB_URL（和 PB_TOKEN），问不了 PhysBrain。在主控上 source ~/local_env.sh 后再试")
+    phrase = args.phrase or f.phrase(args.kind, args.color)
+    loc = pb.locate(args.image, phrase)
+    Hh, Ww = rgb.shape[:2]
+    lo, hi = ((f["vision.head_area_min_px"], f["vision.head_area_max_px"]) if args.kind == "head"
+              else (f["vision.wrist_area_min_px"], f["vision.wrist_area_max_px"]))
+    blobs = V.find_blobs(rgb, {c: f.color(c) for c in V.COLORS}, args.kind, lo, hi, f["vision.open_iter"],
+                         f["vision.top_split_dv"], f["vision.border_margin_px"], colors=[args.color])[args.color]
+    pad = f["vision.bbox_pad_px"]
+    boxes = [(b.padded_bbox(pad, Ww, Hh), V.MARK_RGB[args.color]) for b in blobs]
+    on, dist_top = None, None
+    if loc.ok:
+        for i, b in enumerate(blobs):
+            if V.dist_to_bbox(loc.point, b.padded_bbox(pad, Ww, Hh)) <= f["vision.pb_agree_px"]:
+                on = i
+                dist_top = round(math.hypot(loc.point[0] - b.top[0], loc.point[1] - b.top[1]), 1)
+                break
+    dest = args.out or str(Path(args.image).with_name(Path(args.image).stem + "_pb.png"))
+    saved = V.save_image(dest, V.annotate(rgb, boxes, [(loc.point, (255, 255, 255))] if loc.ok else []))
+    if not loc.ok:
+        msg = f"PhysBrain 没给出点：{loc.reason}（{loc.latency_s:.1f} s）"
+    elif on is None:
+        msg = (f"PhysBrain 指 {[round(x) for x in loc.point]}（{loc.latency_s:.1f} s），不在任何 {args.color} 色块上："
+               f"pb_mode=2 时这种情况会停下等 B 点。看标注图判断是它指错了还是颜色阈值不对")
+    else:
+        msg = (f"PhysBrain 指 {[round(x) for x in loc.point]}（{loc.latency_s:.1f} s），落在第 {on + 1} 个 {args.color} 色块上，"
+               f"离顶面中心 {dist_top} px")
+    return 0, {"ok": True, "status": "done", "phrase": phrase, "physbrain": loc.to_dict(),
+               "n_blobs": len(blobs), "on_blob": on, "dist_to_top_px": dist_top, "annotated": saved, "message": msg}
 
 
 def cmd_report(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
@@ -198,7 +264,7 @@ def cmd_check_config(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
         f = load_fast(args.fast_config)
     except ConfigError as exc:
         return 1, {"ok": False, "status": "failed", "source": exc.source, "problems": exc.problems}
-    return 0, {"ok": True, "status": "done", "source": f.source, "values": f.as_dict()}
+    return 0, {"ok": True, "status": "done", "source": f.source, "values": f.as_dict(), "phrases": f.phrases}
 
 
 # ---------------- 注册 ----------------
@@ -234,10 +300,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-blocks", type=int, default=None, help="这次最多搭几块（默认按 fast.max_blocks_per_call）")
     p.set_defaults(func=cmd_auto)
 
-    p = sub.add_parser("pick", parents=[common], help="抓一块（自动给像素；auto 停下要输入时用 --bbox/--uv 补）")
+    p = sub.add_parser("pick", parents=[common],
+                       help="抓一块（自动给像素）；auto 停下要输入时 B 用 --click 在图上点，或由 B 给坐标用 --bbox/--uv")
     p.add_argument("id")
     p.add_argument("--bbox")
     p.add_argument("--uv")
+    p.add_argument("--click", action="store_true", help="弹出要标的图，B 用鼠标框或点（需要主控桌面）")
     p.set_defaults(func=cmd_pick)
 
     p = sub.add_parser("place", parents=[common], help="放手里的积木")
@@ -263,6 +331,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--color", choices=list(V.COLORS))
     p.add_argument("--out", help="标注图存到哪（默认原图旁边 *_fast.png）")
     p.set_defaults(func=cmd_vision)
+
+    p = sub.add_parser("pb", parents=[common], help="现场测 PhysBrain：问一次，看点是否落在同色色块上（不动机器人）")
+    p.add_argument("image")
+    p.add_argument("--color", choices=list(V.COLORS), required=True)
+    p.add_argument("--kind", choices=["head", "wrist"], default="head")
+    p.add_argument("--phrase", help="试别的说法（默认用 config/fastbuild.yaml 的 phrases）")
+    p.add_argument("--out", help="标注图存到哪（默认原图旁边 *_pb.png）")
+    p.set_defaults(func=cmd_pb)
 
     p = sub.add_parser("report", parents=[common], help="耗时报表（默认当前搭建）")
     p.add_argument("build", nargs="?", help="搭建编号")

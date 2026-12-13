@@ -19,7 +19,8 @@ _BASE: Tuple[Param, ...] = (
     Param("fast.stop_on_fail", "int", 0, 1, False, "", "1 = 真机失败就停下"),
     Param("fast.max_blocks_per_call", "int", 0, 50, False, "块", "自动搭建一次最多搭几块，0 = 全部"),
     Param("fast.tri_settle_s", "float", 1, 15, True, "s", "tri 开头的等待；null = 官方 15 s"),
-    Param("fast.pb_mode", "int", 0, 2, False, "", "0 不用 PhysBrain；1 拿不准时问；2 头部图每次核对"),
+    Param("fast.pb_mode", "int", 0, 2, False, "",
+          "0 不用 PhysBrain；1 颜色分割认不出或分不清时问；2 头部图和腕部图每次都问，和颜色分割对不上就停下等 B 点选"),
     Param("fast.projector", "int", 0, 1, False, "", "1 = 用官方运动学投影到腕部图"),
     Param("fast.detect_others", "int", 0, 1, False, "", "头部图有同色其他积木时，先对它们各 detect 一次（配对用）"),
     Param("fast.projector_timeout_s", "float", 5, 120, False, "s", "投影辅助程序超时"),
@@ -38,6 +39,8 @@ _BASE: Tuple[Param, ...] = (
     Param("vision.wrist_pair_tol_px", "float", 5, 400, False, "px", "同色配对：预估点和色块差多少以内算对上"),
     Param("vision.pb_agree_px", "float", 2, 200, False, "px", "PhysBrain 和色块一致的距离"),
     Param("vision.head_block_px", "float", 10, 400, True, "px", "头部图积木边长；null = 没量"),
+    Param("pb.accept_alone", "int", 0, 1, False, "",
+          "1 = 颜色分割一块都没找到时，直接用 PhysBrain 的点（头部图还要 head_block_px 才能画框）；0 = 停下等 B 点选"),
     Param("pb.timeout_s", "float", 2, 120, False, "s", "pb_locate 超时"),
     Param("pb.busy_wait_max_s", "float", 0, 120, False, "s", "服务忙时最多等多久"),
 )
@@ -54,10 +57,45 @@ SPEC: Tuple[Param, ...] = _BASE + _COLOR_PARAMS
 SPEC_BY_KEY: Dict[str, Param] = {p.key: p for p in SPEC}
 
 
+# 问 PhysBrain 的话（文字参数，不在 SPEC 里，单独检查）：必须含 {color}，会换成英文颜色名（red、white…）。
+PHRASE_KEYS = ("head", "wrist")
+DEFAULT_PHRASES = {"head": "the {color} cube", "wrist": "the top face of the {color} cube"}
+PHRASE_MAX_LEN = 200
+
+
+def check_phrases(raw: Any, problems: List[str]) -> Dict[str, str]:
+    out = dict(DEFAULT_PHRASES)
+    if raw is None:
+        problems.append("缺少 phrases（问 PhysBrain 的话：head、wrist）")
+        return out
+    if not isinstance(raw, dict):
+        problems.append("phrases 应该是 head、wrist 两项")
+        return out
+    for k in raw:
+        if k not in PHRASE_KEYS:
+            problems.append(f"未知参数 phrases.{k}（只有 head、wrist）")
+    for k in PHRASE_KEYS:
+        v = raw.get(k)
+        if not isinstance(v, str) or not v.strip():
+            problems.append(f"phrases.{k} 应该是一句非空的话")
+        elif "{color}" not in v:
+            problems.append(f"phrases.{k} 里要有 {{color}}（会换成颜色名）")
+        elif len(v) > PHRASE_MAX_LEN or any(t in v.replace("{color}", "") for t in ("{", "}")):
+            problems.append(f"phrases.{k} 太长（>{PHRASE_MAX_LEN} 字）或有多余的花括号")
+        else:
+            out[k] = v.strip()
+    return out
+
+
 class FastConfig:
-    def __init__(self, values: Dict[str, Any], source: str):
+    def __init__(self, values: Dict[str, Any], source: str, phrases: Optional[Dict[str, str]] = None):
         self._v = dict(values)
         self.source = source
+        self.phrases = dict(phrases or DEFAULT_PHRASES)
+
+    def phrase(self, kind: str, color: str) -> str:
+        """问 PhysBrain 的话：kind 是 head 或 wrist。"""
+        return self.phrases[kind].replace("{color}", color)
 
     def __getitem__(self, key: str) -> Any:
         if key not in SPEC_BY_KEY:
@@ -85,15 +123,19 @@ class FastConfig:
                 v[key] = val
         if problems:
             raise ConfigError("覆盖参数", problems)
-        return FastConfig(v, self.source)
+        return FastConfig(v, self.source, self.phrases)
 
 
 def parse_fast(data: Any, source: str = "<内存>") -> FastConfig:
     problems: List[str] = []
     flat: Dict[str, Any] = {}
+    phrases = dict(DEFAULT_PHRASES)
     if data is None:
         problems.append("文件是空的")
     else:
+        if isinstance(data, dict):
+            data = dict(data)
+            phrases = check_phrases(data.pop("phrases", None), problems)
         _flatten(data, "", flat, problems)
     for key in flat:
         if key not in SPEC_BY_KEY:
@@ -116,7 +158,7 @@ def parse_fast(data: Any, source: str = "<内存>") -> FastConfig:
                     problems.append(f"vision.colors.{c}.{lo} 不能大于 {hi}")
     if problems:
         raise ConfigError(source, problems)
-    return FastConfig({p.key: flat[p.key] for p in SPEC}, source)
+    return FastConfig({p.key: flat[p.key] for p in SPEC}, source, phrases)
 
 
 def load_fast(path: Optional[os.PathLike] = None) -> FastConfig:
