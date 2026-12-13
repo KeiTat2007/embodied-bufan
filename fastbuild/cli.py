@@ -96,7 +96,7 @@ def cmd_status(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
         view = A.status_view(ctx)
         view.update(ok=True, status="done", another_command_running=not locked,
                     recent_events=recent_events(ctx.session.build_dir, args.events),
-                    fast=ctx.build.d.get("fast"))
+                    fast=ctx.build.d.get("fast"), inflight=runtime.inflight_info(ctx.session.build_dir))
         nxt = A.suggest_next(ctx)
         if not ctx.build.blocked and not view["complete"]:
             nxt = ["auto"] + nxt

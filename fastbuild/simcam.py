@@ -151,6 +151,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     world = simflow.load_world(wpath)
     st = _state(wpath)
     flow = st.get("flow") or {}
+    rp = world.get("fast_replan")
+    if phase == "tri" and isinstance(rp, dict) and flow.get("step") == "tri" and flow.get("ok"):
+        # 模拟官方 tri 后重选臂和抓法（choose_arm_strategy）：world 里写 {"arm": ..., "strategy": ...}
+        st["arm"] = rp.get("arm", st.get("arm"))
+        st["strategy"] = rp.get("strategy", st.get("strategy"))
+        st["replan"] = {"ok": True, "best": {"arm": st["arm"], "strategy": st["strategy"]}}
+        (wpath.parent / ".grab_state.json").write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps({"replan_after_tri": st["replan"]}, ensure_ascii=False), flush=True)
     seed = int(world.get("seed", 1)) * 100 + sum(world.get("calls", {}).values())
     if phase == "detect" and len(rest) == 1 and world.get("stack_up"):
         p = _save(imgdir, f"fast_head_{rest[0]}", render_head(world, seed), {"kind": "head", "k": world["camera"]["px_per_m"]})

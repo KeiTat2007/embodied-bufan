@@ -382,6 +382,16 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                     return A._abort_pick(ctx, a, f"tri 实测这块离底板边缘只有 {bd * 1000:.0f} mm，是底板上的积木，不抓",
                                          motion=True)
             d["tri_xy"] = None if not isinstance(cw, list) else [cw[0], cw[1]]
+            # tri 过了以后官方会按校正后的位置重选臂和抓法（choose_arm_strategy）：
+            # 之后 pre 图的投影、记下的"哪条臂拿着"都要用新的臂。
+            arm1, strat1 = out.state.get("arm"), out.state.get("strategy")
+            if arm1 in ("left", "right") and arm1 != d.get("arm"):
+                _ev(ctx, "arm_switched", target=a["target"], before=d.get("arm"), after=arm1, strategy=strat1)
+                d["arm"] = arm1
+            d["strategy"] = strat1 if isinstance(strat1, str) else None
+            if d["strategy"] == "side" and int(ctx.fcfg["fast.allow_side"]) == 0:
+                return A._abort_pick(ctx, a, f"官方 tri 后选了侧抓（{d.get('arm')} 臂），fast.allow_side=0 不抓。"
+                                             f"把这块在取料区挪个位置再试，或把 fast.allow_side 改成 1", motion=True)
             a["stage"] = "pre"
             ctx.save()
             continue
@@ -437,7 +447,8 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.result(ctx, UNKNOWN, "抓到的东西尺寸不对，已收手并锁住搭建；请 B 看夹爪里是什么，然后 resolve。",
                                 next=["status", "resolve"])
             b.d["holding"] = {"target": a["target"], "color": color, "since": store.now_text(),
-                              "held_mm": held, "arm": d.get("arm"), "tri_xy": d.get("tri_xy")}
+                              "held_mm": held, "arm": out.state.get("arm") or d.get("arm"),
+                              "strategy": d.get("strategy"), "tri_xy": d.get("tri_xy")}
             t["status"] = "holding"
             t["source"] = {"tri_xy": d.get("tri_xy"), "detect": d.get("detect"), "seen": d.get("source")}
             src = d.get("source") or {}

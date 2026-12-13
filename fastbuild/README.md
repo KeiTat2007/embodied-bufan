@@ -20,6 +20,8 @@
 | 停下要输入时谁给坐标 | 看图的模型或人 | **只由 B**：`pick <id> --click` 弹出那张图，B 用鼠标框或点；没有桌面时 B 口头给坐标。DeepSeek 不读图给坐标 |
 | 弹窗 | 每块 4 次（抓、放、悬停确认、复检） | 自动搭建开始时放行 1 次（含 up）；前 `hover_confirm_first` 块悬停确认；每块复检 1 次。出错就收回放行 |
 | 自动搭建 | 只在模拟里 | 模拟和真机都能用；真机默认一失败就停（`stop_on_fail`） |
+| tri 后换臂、改侧抓 | — | 官方 tri 过了会重选臂和抓法；fastbuild 跟着用新的臂做 pre 图投影、记"哪条臂拿着"。侧抓默认照常抓（`fast.allow_side`） |
+| 命令被中途杀掉 | — | 调官方时把子进程 pid 记在 `inflight.json`；fastbuild 被打断（比如 DSH 命令超时）后，下一条命令发现它还在，就锁住搭建，等官方进程结束、B 看过后 `resolve`。`status` 里的 `inflight` 能看到 |
 | tri 开头等 15 s | 官方固定 | 可选改短（`tri_settle_s`，默认不改；改之前要做重复性验收） |
 | 耗时 | 看官方 `flow_trace.jsonl` 自己算 | `report` 直接出每块、每步的时间 |
 
@@ -95,6 +97,7 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
   - 腕部图里有几块同色积木时，"是哪一块"由投影配对决定；PhysBrain 指到另一块同色积木不算对不上（它不知道哪块是刚才 tri 的那块），只记在事件里。
 - `pb.accept_alone`：颜色分割一块都没找到时，是否直接用 PhysBrain 的点（默认 0：不用，停下等 B；头部图还要 `vision.head_block_px` 才能画框）。
 - `phrases.head`、`phrases.wrist`：问 PhysBrain 的话，`{color}` 换成英文颜色名。默认 `the {color} cube`、`the top face of the {color} cube`。
+- `fast.allow_side`：官方 tri 后选了侧抓时，1 = 照常抓（默认），0 = 收手不抓。官方在同侧臂侧抓余量 ≥0.15 时直接选侧抓、不再试顶抓，40 mm 积木可能常走侧抓；侧抓脚本要的也是顶面上的点，所以照常自动给点。真机上侧抓放置常偏或碰到邻块时改成 0。
 - `fast.projector`、`fast.detect_others`：同色配对用的投影和"先 detect 其他同色积木"。关掉以后，腕部图里只有一块同色积木才会自动选。
 - `vision.*`：颜色阈值、面积范围、配对容差等，每项的意思见注释。
 
@@ -120,4 +123,5 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 - 腕部投影（`wristproj.py`）的坐标约定按官方 `tri` 的代码核对过（射线 = `Rc @ 去畸变像素`），但没在真机上跑过；跑不起来时会退回"只有一块同色才自动选"，不会乱选。
 - PhysBrain 客户端只对本地假服务测过，没连过场馆的 PhysBrain；`pb_mode=2` 的"认块 + 对不上就停"只在合成图和假服务上测过。
 - 点选窗口（`clicker.py`）只用假点选测过流程，没在主控桌面上真弹过。
+- tri 后换臂和侧抓只在模拟器里注入过（`sim_world.json` 的 `fast_replan`）；侧抓放置的效果没在真机上看过。
 - `tri_settle_s` 补丁只对假模块测过。

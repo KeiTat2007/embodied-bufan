@@ -20,6 +20,10 @@ python3 -m fastbuild.cli report --text                                # 耗时
 
 推荐每次 `auto --max-blocks 1`，每块回报一次用户。
 
+**一块要几分钟，命令不要设短超时。** `auto` 和 `pick` 要等机械臂做完（每块估计 2–3 分钟，`pick --click` 还要等 B 点）。
+如果你的执行工具有超时，设成至少 15 分钟，或者不设。命令被中途杀掉时，官方动作不会跟着停，
+下一条 fastbuild 命令会发现并把搭建锁住（返回 `refused`，原因写着"被打断"）：这时按下面 `unknown` 的做法处理，不要重发。
+
 ## 按 auto 的 status 处理
 
 - `done`：这块搭好、复检 PASS 了。还有没搭的就再 `auto --max-blocks 1`；`next` 里有 `report`、`down` 说明全部搭完。
@@ -31,7 +35,7 @@ python3 -m fastbuild.cli report --text                                # 耗时
   - B 取消了点选：问用户要不要重来（再 `--click`）还是放弃这块（`retreat`）。
   - `pick` 返回 `done` 后再运行 `auto` 接着搭（放行保留，不会再弹窗）。`pick` 又返回 `need_input` 就照样再请 B 点。
 - `failed`：已经自动收手。把 `message` 告诉用户，问 B 积木是不是被碰歪了、取料区摆得对不对；然后可以再 `auto`（会重新弹窗放行）。
-- `unknown`：**不要重发任何动作命令**。运行 `status --text`，把情况告诉用户，请 B 到现场看实际情况后运行 `python3 -m fastbuild.cli resolve`（B 在弹窗里选）。
+- `unknown`，或 `refused` 且原因是"搭建被锁住"：**不要重发任何动作命令**。运行 `status --text`，把情况告诉用户，请 B 到现场看实际情况后运行 `python3 -m fastbuild.cli resolve`（B 在弹窗里选）。
 - `refused`：规则不允许或 B 没放行。把 `message` 原样告诉用户，不要换个命令绕过去。
 
 ## 不要做的

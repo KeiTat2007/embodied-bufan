@@ -24,6 +24,7 @@ _BASE: Tuple[Param, ...] = (
     Param("fast.projector", "int", 0, 1, False, "", "1 = 用官方运动学投影到腕部图"),
     Param("fast.detect_others", "int", 0, 1, False, "", "头部图有同色其他积木时，先对它们各 detect 一次（配对用）"),
     Param("fast.projector_timeout_s", "float", 5, 120, False, "s", "投影辅助程序超时"),
+    Param("fast.allow_side", "int", 0, 1, False, "", "1 = 官方 tri 后选了侧抓也照常抓；0 = 收手不抓"),
     Param("vision.open_iter", "int", 0, 4, False, "次", "开运算次数"),
     Param("vision.bbox_pad_px", "int", 0, 40, False, "px", "detect 框外扩"),
     Param("vision.mask_pad_px", "int", 0, 40, False, "px", "tri 轮廓外扩"),
