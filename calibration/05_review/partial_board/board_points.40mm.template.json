@@ -1,0 +1,60 @@
+{
+  "format": "team-board-points/1",
+  "note": "40 mm，2026-12-13 现场四点。仅作记录模板，待腕部 tri 和 detect 实测后填写。",
+  "edge_mm": 40,
+  "surface_z_m": null,
+  "points": [
+    {
+      "name": "P0",
+      "grid": [
+        0.5,
+        0.5
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null,
+      "color": "yellow"
+    },
+    {
+      "name": "P1",
+      "grid": [
+        3.5,
+        0.5
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null,
+      "color": "red"
+    },
+    {
+      "name": "P2",
+      "grid": [
+        0.5,
+        3.5
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null,
+      "color": "green"
+    },
+    {
+      "name": "P3",
+      "grid": [
+        -3.5,
+        -3.5
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null,
+      "color": "red"
+    }
+  ]
+}

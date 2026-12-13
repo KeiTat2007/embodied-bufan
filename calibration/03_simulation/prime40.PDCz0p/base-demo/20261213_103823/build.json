@@ -1,0 +1,755 @@
+{
+  "format": "team-build/1",
+  "build_id": "20261213_103823",
+  "mode": "sim",
+  "created_at": "2026-12-13 10:38:23",
+  "layout": {
+    "path": "$HOME/bisia/prime-lite-team/block-lab/block-layout.v3.demo.json",
+    "sha256": "97d92b91ad3902fce1030e40a66a7654f84dd9be21cf0cf72451bf395cffff51",
+    "name": "演示：双块搭桥 + 同色叠放（全部 0°，fastbuild auto 可全程自动搭）",
+    "format": "block-lab/3"
+  },
+  "config_overrides": {
+    "block.edge_mm": 40.0,
+    "gripper.finger_width_mm": 20.0,
+    "gripper.finger_thickness_mm": 8.0
+  },
+  "board": {
+    "format": "team-board-frame/1",
+    "origin_xy_m": [
+      0.0,
+      -0.35
+    ],
+    "ex": [
+      1.0,
+      0.0
+    ],
+    "ey": [
+      0.0,
+      -1.0
+    ],
+    "edge_m": 0.04,
+    "surface_z_m": 0.53,
+    "handedness": -1,
+    "meta": {
+      "source": "sim"
+    }
+  },
+  "plan": {
+    "ok": true,
+    "ready_for_robot": true,
+    "blocking_unknowns": [],
+    "order": [
+      "white-1",
+      "green-1",
+      "black-1",
+      "yellow-1",
+      "red-1",
+      "yellow-2",
+      "red-2"
+    ],
+    "order_source": "layout",
+    "needs": {
+      "white": 1,
+      "yellow": 2,
+      "red": 2,
+      "green": 1,
+      "black": 1
+    },
+    "issues": [
+      {
+        "severity": "warn",
+        "code": "SAME_COLOR_CONTACT",
+        "message": "同色的 red-1 和 red-2 上下叠着，图像里会连成一片，复检要按目标比对",
+        "ids": [
+          "red-1",
+          "red-2"
+        ],
+        "detail": {
+          "kind": "stacked"
+        }
+      },
+      {
+        "severity": "info",
+        "code": "BRIDGE_APPROX",
+        "message": "有搭桥的积木（同时压在两块上），稳定性按\"只算独占重量\"近似检查"
+      },
+      {
+        "severity": "info",
+        "code": "FINGER_AXIS_FIXED",
+        "message": "第 3 个放 black-1，只能沿 90° 方向夹（另一个方向被挡）",
+        "step": 3,
+        "ids": [
+          "black-1"
+        ],
+        "detail": {
+          "axis_deg": 90.0
+        }
+      }
+    ]
+  },
+  "targets": {
+    "white-1": {
+      "order": 1,
+      "color": "white",
+      "layer": 1,
+      "supports": [],
+      "center": [
+        -1.5,
+        1.0,
+        0.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "ground"
+      ],
+      "world": {
+        "x_m": -0.06,
+        "y_m": -0.39,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.53,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          -0.1804,
+          -0.5894
+        ],
+        "detect": {
+          "bbox": [
+            384.0,
+            32.0,
+            464.0,
+            112.0
+          ],
+          "center_world": [
+            -0.13,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5699,
+          "height_m": 0.0399
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:25",
+        "offset_m": 0.022,
+        "z_base": 0.53,
+        "lifted_tip": [
+          -0.06,
+          -0.39,
+          0.6220000000000001
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:25",
+        "detail": {
+          "key": "s1",
+          "dist_mm": 3.9,
+          "dyaw_deg": 0.0,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "green-1": {
+      "order": 2,
+      "color": "green",
+      "layer": 1,
+      "supports": [],
+      "center": [
+        0.0,
+        0.0,
+        0.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "ground"
+      ],
+      "world": {
+        "x_m": 0.0,
+        "y_m": -0.35,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.53,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          0.1207,
+          -0.5895
+        ],
+        "detect": {
+          "bbox": [
+            744.0,
+            32.0,
+            824.0,
+            112.0
+          ],
+          "center_world": [
+            0.17,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5652,
+          "height_m": 0.0352
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:26",
+        "offset_m": 0.022,
+        "z_base": 0.53,
+        "lifted_tip": [
+          0.0,
+          -0.35,
+          0.6220000000000001
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:26",
+        "detail": {
+          "key": "s6",
+          "dist_mm": 1.4,
+          "dyaw_deg": 0.3,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "black-1": {
+      "order": 3,
+      "color": "black",
+      "layer": 1,
+      "supports": [],
+      "center": [
+        1.5,
+        0.0,
+        0.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "ground"
+      ],
+      "world": {
+        "x_m": 0.06,
+        "y_m": -0.35,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.53,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          0.1803,
+          -0.5911
+        ],
+        "detect": {
+          "bbox": [
+            816.0,
+            32.0,
+            896.0,
+            112.0
+          ],
+          "center_world": [
+            0.23,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5709,
+          "height_m": 0.0409
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:27",
+        "offset_m": 0.022,
+        "z_base": 0.53,
+        "lifted_tip": [
+          0.06,
+          -0.35,
+          0.6220000000000001
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:27",
+        "detail": {
+          "key": "s7",
+          "dist_mm": 2.0,
+          "dyaw_deg": -0.8,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "yellow-1": {
+      "order": 4,
+      "color": "yellow",
+      "layer": 1,
+      "supports": [],
+      "center": [
+        -1.5,
+        -1.0,
+        0.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "ground"
+      ],
+      "world": {
+        "x_m": -0.06,
+        "y_m": -0.31,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.53,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          -0.1193,
+          -0.5902
+        ],
+        "detect": {
+          "bbox": [
+            456.0,
+            32.0,
+            536.0,
+            112.0
+          ],
+          "center_world": [
+            -0.07,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5837,
+          "height_m": 0.0537
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:28",
+        "offset_m": 0.022,
+        "z_base": 0.53,
+        "lifted_tip": [
+          -0.06,
+          -0.31,
+          0.6220000000000001
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:28",
+        "detail": {
+          "key": "s2",
+          "dist_mm": 3.0,
+          "dyaw_deg": -0.2,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "red-1": {
+      "order": 5,
+      "color": "red",
+      "layer": 2,
+      "supports": [
+        "green-1",
+        "black-1"
+      ],
+      "center": [
+        0.75,
+        0.0,
+        1.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "bridge"
+      ],
+      "world": {
+        "x_m": 0.03,
+        "y_m": -0.35,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.57,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          0.0,
+          -0.5891
+        ],
+        "detect": {
+          "bbox": [
+            600.0,
+            32.0,
+            680.0,
+            112.0
+          ],
+          "center_world": [
+            0.05,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5753,
+          "height_m": 0.0453
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:29",
+        "offset_m": 0.022,
+        "z_base": 0.57,
+        "lifted_tip": [
+          0.03,
+          -0.35,
+          0.662
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:29",
+        "detail": {
+          "key": "s4",
+          "dist_mm": 3.6,
+          "dyaw_deg": 1.2,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "yellow-2": {
+      "order": 6,
+      "color": "yellow",
+      "layer": 2,
+      "supports": [
+        "white-1"
+      ],
+      "center": [
+        -1.5,
+        1.0,
+        1.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "stack"
+      ],
+      "world": {
+        "x_m": -0.06,
+        "y_m": -0.39,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.57,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          -0.0595,
+          -0.5899
+        ],
+        "detect": {
+          "bbox": [
+            528.0,
+            32.0,
+            608.0,
+            112.0
+          ],
+          "center_world": [
+            -0.01,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.563,
+          "height_m": 0.033
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:30",
+        "offset_m": 0.022,
+        "z_base": 0.57,
+        "lifted_tip": [
+          -0.06,
+          -0.39,
+          0.662
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:30",
+        "detail": {
+          "key": "s3",
+          "dist_mm": 1.8,
+          "dyaw_deg": -0.9,
+          "dz_mm": 0.0
+        }
+      }
+    },
+    "red-2": {
+      "order": 7,
+      "color": "red",
+      "layer": 3,
+      "supports": [
+        "red-1"
+      ],
+      "center": [
+        0.75,
+        0.0,
+        2.5
+      ],
+      "yaw_deg": 0.0,
+      "yaw_equiv_deg": 0.0,
+      "rotate": false,
+      "yaw_ignore_deg": 10.0,
+      "kinds": [
+        "stack"
+      ],
+      "world": {
+        "x_m": 0.03,
+        "y_m": -0.35,
+        "yaw_deg": 0.0
+      },
+      "z_base_m": 0.61,
+      "status": "verified",
+      "attempts": 1,
+      "source": {
+        "tri_xy": [
+          0.06,
+          -0.5898
+        ],
+        "detect": {
+          "bbox": [
+            672.0,
+            32.0,
+            752.0,
+            112.0
+          ],
+          "center_world": [
+            0.11,
+            -0.59,
+            0.55
+          ],
+          "z_top": 0.5801,
+          "height_m": 0.0501
+        },
+        "seen": null
+      },
+      "placed": {
+        "at": "2026-12-13 10:38:31",
+        "offset_m": 0.022,
+        "z_base": 0.61,
+        "lifted_tip": [
+          0.03,
+          -0.35,
+          0.7020000000000001
+        ]
+      },
+      "verify": {
+        "result": "PASS",
+        "by": "sim",
+        "at": "2026-12-13 10:38:31",
+        "detail": {
+          "key": "s5",
+          "dist_mm": 0.7,
+          "dyaw_deg": -1.6,
+          "dz_mm": 0.0
+        }
+      }
+    }
+  },
+  "holding": null,
+  "action": null,
+  "blocked": null,
+  "official": {
+    "label": "sim",
+    "world": "/tmp/prime40.PDCz0p/base-demo/20261213_103823/sim/sim_world.json",
+    "state": "/tmp/prime40.PDCz0p/base-demo/20261213_103823/sim/.grab_state.json"
+  },
+  "sim": {
+    "world": "/tmp/prime40.PDCz0p/base-demo/20261213_103823/sim/sim_world.json",
+    "scenario": null,
+    "scenario_values": {
+      "edge_mm": 40.0,
+      "finger_width_mm": 20.0,
+      "finger_thickness_mm": 8.0,
+      "surface_z_m": 0.53,
+      "board": {
+        "origin_xy_m": [
+          0.0,
+          -0.35
+        ],
+        "angle_deg": 0.0
+      },
+      "seed": 1,
+      "head_bias_m": [
+        0.05,
+        0.0
+      ],
+      "place_noise_mm": 2.0,
+      "place_yaw_noise_deg": 1.5
+    }
+  },
+  "observation": null,
+  "used_sources": [
+    {
+      "target": "white-1",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        -0.13,
+        -0.59
+      ],
+      "tri_xy": [
+        -0.1804,
+        -0.5894
+      ]
+    },
+    {
+      "target": "green-1",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        0.17,
+        -0.59
+      ],
+      "tri_xy": [
+        0.1207,
+        -0.5895
+      ]
+    },
+    {
+      "target": "black-1",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        0.23,
+        -0.59
+      ],
+      "tri_xy": [
+        0.1803,
+        -0.5911
+      ]
+    },
+    {
+      "target": "yellow-1",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        -0.07,
+        -0.59
+      ],
+      "tri_xy": [
+        -0.1193,
+        -0.5902
+      ]
+    },
+    {
+      "target": "red-1",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        0.05,
+        -0.59
+      ],
+      "tri_xy": [
+        0.0,
+        -0.5891
+      ]
+    },
+    {
+      "target": "yellow-2",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        -0.01,
+        -0.59
+      ],
+      "tri_xy": [
+        -0.0595,
+        -0.5899
+      ]
+    },
+    {
+      "target": "red-2",
+      "obs": null,
+      "index": null,
+      "head_xy": [
+        0.11,
+        -0.59
+      ],
+      "tri_xy": [
+        0.06,
+        -0.5898
+      ]
+    }
+  ],
+  "counters": {
+    "events": 114
+  },
+  "config_snapshot": {
+    "source": "$HOME/bisia/table40/tuning.yaml",
+    "values": {
+      "block.edge_mm": 40,
+      "gripper.max_open_mm": 78,
+      "gripper.open_margin_mm": 6,
+      "gripper.release_open_mm": 74,
+      "gripper.finger_width_mm": null,
+      "gripper.finger_thickness_mm": null,
+      "layout.overlap_tol": 0.005,
+      "layout.support_min_area": 0.05,
+      "layout.contact_gap_tol": 0.02,
+      "layout.stability_margin": 0.1,
+      "layout.yaw_ignore_deg": 10,
+      "layout.offset_stack_tol": 0.05,
+      "placement.error_mm": 8,
+      "placement.finger_clearance_mm": 3,
+      "reach.max_tip_z_m": 0.66,
+      "reach.transport_clear_m": 0.01,
+      "reach.grip_offset_ratio": 0.55,
+      "board_fit.max_residual_mm": 10,
+      "board_fit.scale_tol_pct": 5,
+      "board_fit.ortho_tol_deg": 3,
+      "timing.seconds_per_block": null,
+      "official.timeout_quick_s": 120,
+      "official.timeout_motion_s": 240,
+      "official.timeout_grasp_s": 480,
+      "official.timeout_place_s": 420,
+      "official.timeout_stack_s": 300,
+      "pick.height_tol_pct": 50,
+      "pick.held_tol_mm": 8,
+      "pick.tri_retries": 2,
+      "pick.max_attempts": 2,
+      "supply.board_margin_coarse_mm": 60,
+      "supply.board_margin_fine_mm": 15,
+      "placement.gap_mm": 4,
+      "placement.hover_confirm": 1,
+      "verify.pos_tol_mm": 10,
+      "verify.yaw_tol_deg": 8,
+      "approval.timeout_s": 300
+    },
+    "digest": "99852ed88f15adf5"
+  }
+}

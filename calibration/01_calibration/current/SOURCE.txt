@@ -1,0 +1,3 @@
+run=$HOME/.calib/dsh_calib_5
+workspace=$HOME/bisia/lite_hackthon_repo-main_new/lite_ws
+time=20261213_101106

@@ -1,0 +1,123 @@
+{
+  "ok": true,
+  "status": "done",
+  "message": "自动搭建结束：全部搭完，复检都 PASS。",
+  "log": [
+    {
+      "command": "up",
+      "status": "ok",
+      "message": "up 通过（官方记录）"
+    },
+    {
+      "command": "pick white-1",
+      "status": "done",
+      "message": "抓到了 white-1（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place white-1。"
+    },
+    {
+      "command": "place white-1",
+      "status": "done",
+      "message": "white-1 放下了。下一步：verify white-1（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify white-1",
+      "status": "done",
+      "message": "white-1 复检 PASS。"
+    },
+    {
+      "command": "pick green-1",
+      "status": "done",
+      "message": "抓到了 green-1（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place green-1。"
+    },
+    {
+      "command": "place green-1",
+      "status": "done",
+      "message": "green-1 放下了。下一步：verify green-1（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify green-1",
+      "status": "done",
+      "message": "green-1 复检 PASS。"
+    },
+    {
+      "command": "pick black-1",
+      "status": "done",
+      "message": "抓到了 black-1（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place black-1。"
+    },
+    {
+      "command": "place black-1",
+      "status": "done",
+      "message": "black-1 放下了。下一步：verify black-1（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify black-1",
+      "status": "done",
+      "message": "black-1 复检 PASS。"
+    },
+    {
+      "command": "pick yellow-1",
+      "status": "done",
+      "message": "抓到了 yellow-1（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place yellow-1。"
+    },
+    {
+      "command": "place yellow-1",
+      "status": "done",
+      "message": "yellow-1 放下了。下一步：verify yellow-1（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify yellow-1",
+      "status": "done",
+      "message": "yellow-1 复检 PASS。"
+    },
+    {
+      "command": "pick red-1",
+      "status": "done",
+      "message": "抓到了 red-1（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place red-1。"
+    },
+    {
+      "command": "place red-1",
+      "status": "done",
+      "message": "red-1 放下了。下一步：verify red-1（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify red-1",
+      "status": "done",
+      "message": "red-1 复检 PASS。"
+    },
+    {
+      "command": "pick yellow-2",
+      "status": "done",
+      "message": "抓到了 yellow-2（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place yellow-2。"
+    },
+    {
+      "command": "place yellow-2",
+      "status": "done",
+      "message": "yellow-2 放下了。下一步：verify yellow-2（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify yellow-2",
+      "status": "done",
+      "message": "yellow-2 复检 PASS。"
+    },
+    {
+      "command": "pick red-2",
+      "status": "done",
+      "message": "抓到了 red-2（开度 39.4 mm，来自官方流程记录 held_mm）。下一步：place red-2。"
+    },
+    {
+      "command": "place red-2",
+      "status": "done",
+      "message": "red-2 放下了。下一步：verify red-2（复检通过前不能抓下一块）。"
+    },
+    {
+      "command": "verify red-2",
+      "status": "done",
+      "message": "red-2 复检 PASS。"
+    }
+  ],
+  "next": [
+    "report",
+    "down"
+  ],
+  "calls": [],
+  "blocked": false
+}

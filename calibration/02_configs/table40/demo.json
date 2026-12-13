@@ -1,0 +1,116 @@
+{
+  "format": "block-lab/3",
+  "units": "cube-side",
+  "origin": "board center at surface",
+  "axes": [
+    "right in default top view",
+    "down in default top view",
+    "up"
+  ],
+  "angle": "clockwise from +x toward +y in degrees",
+  "board": [
+    5,
+    5
+  ],
+  "name": "40 mm 桌面搭桥演示",
+  "steps": [
+    {
+      "step": 1,
+      "id": "white-1",
+      "color": "white",
+      "center": [
+        -1.5,
+        1.0,
+        0.5
+      ],
+      "yawDeg": 0,
+      "layer": 1,
+      "supports": []
+    },
+    {
+      "step": 2,
+      "id": "green-1",
+      "color": "green",
+      "center": [
+        0.0,
+        0.0,
+        0.5
+      ],
+      "yawDeg": 0,
+      "layer": 1,
+      "supports": []
+    },
+    {
+      "step": 3,
+      "id": "black-1",
+      "color": "black",
+      "center": [
+        1.5,
+        0.0,
+        0.5
+      ],
+      "yawDeg": 0,
+      "layer": 1,
+      "supports": []
+    },
+    {
+      "step": 4,
+      "id": "yellow-1",
+      "color": "yellow",
+      "center": [
+        -1.5,
+        -1.0,
+        0.5
+      ],
+      "yawDeg": 0,
+      "layer": 1,
+      "supports": []
+    },
+    {
+      "step": 5,
+      "id": "red-1",
+      "color": "red",
+      "center": [
+        0.75,
+        0.0,
+        1.5
+      ],
+      "yawDeg": 0,
+      "layer": 2,
+      "supports": [
+        "green-1",
+        "black-1"
+      ]
+    },
+    {
+      "step": 6,
+      "id": "red-2",
+      "color": "red",
+      "center": [
+        -1.5,
+        1.0,
+        1.5
+      ],
+      "yawDeg": 0,
+      "layer": 2,
+      "supports": [
+        "white-1"
+      ]
+    },
+    {
+      "step": 7,
+      "id": "yellow-2",
+      "color": "yellow",
+      "center": [
+        0.75,
+        0.0,
+        2.5
+      ],
+      "yawDeg": 0,
+      "layer": 3,
+      "supports": [
+        "red-1"
+      ]
+    }
+  ]
+}

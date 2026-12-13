@@ -17,6 +17,7 @@ python -m harness.cli plan block-lab/block-layout.v3.example.json --text   # 给
 python -m harness.cli plan block-lab/block-layout.v3.example.json          # 给程序和模型看（JSON）
 python -m harness.cli board-fit ~/.team_calib/board_points.json            # 拟合底板位置并保存
 python -m harness.cli check-config                                         # 检查参数文件
+python3 -m harness.cli reach --board ~/.team_calib/board_frame.json --text   # 放置可达表（要 pinocchio 和官方 lite-grasp）
 python -m unittest discover -s tests                                       # 跑全部测试
 ```
 
@@ -69,6 +70,38 @@ B 按 [docs/B现场数据清单.md](../docs/B现场数据清单.md) 第 7 项用
 - 拒绝保存的情况：测点少于 3 个或共线；+X、+Y 有一个标反了（`HANDEDNESS`）；某个点残差超过 `board_fit.max_residual_mm`（指出是哪个点）。
 - 警告：格子尺寸和边长不一致、两轴不垂直、底板高度是用头部相机估的。
 - 保存到 `~/.team_calib/board_frame.json`（可用环境变量 `TEAM_CALIB_DIR` 改目录），旧文件先改名成 `.bak.<时间>`。`plan` 默认会读它。
+
+### `reach`：放置可达表
+
+为什么要算：官方 `place_block` 不换臂、保持抓取时的姿态；而用哪条臂，是官方在 `tri` 之后按**抓取点**选的（`choose_arm_strategy`），
+没看放置点。所以积木从哪边取，决定了它能放到底板哪些格子。抓起来才发现放不到时，`retreat` 之后官方不再认手里的块，只能 `down` 让它掉下。
+
+这个命令照官方 `place_on_block` 的步骤，用官方 `Kin`（pinocchio + 官方 URDF）离线逐格算一遍：
+抓取点上方升到转运高度 → 平移到目标上方 → 下落到放置高度 → 松爪后竖直抬高 → 同高后撤。每步的 IK 容差、
+转运高度和抬高高度的搜索方式、后撤的几个方向，都和官方代码一致。
+**不发任何指令**：载入官方模块后，先把发指令的函数（`call`、`state` 等）换成报错。
+
+```bash
+source ~/lite_ws/tools/env.sh            # 主控上：让 pinocchio 和官方 lite-grasp 可用（路径按实际）
+# 底板标定之后：8×8 格子 × 3 层，默认取料点是底板左右边缘外 2 格的前、中、后各一个
+python3 -m harness.cli reach --board ~/.team_calib/board_frame.json --text
+python3 -m harness.cli reach --board ~/.team_calib/board_frame.json --supply=-6,-2 --supply=6,-2 --layers 3 --out ~/reach.json
+# 还没标定底板：在世界坐标里扫网格，决定底板和取料区摆哪（单位米；+x 是左臂一侧，+y 朝机器人）
+# --surface-z = 官方默认桌面 0.4425 + 底板厚度（这里按 5 mm 写的，现场量）；官方自测的物体大多在 y = -0.46 ~ -0.68
+python3 -m harness.cli reach --world-grid=-0.30,0.30,-0.70,-0.30,0.04 --surface-z 0.4475 --edge-mm 40 \
+    --supply-world=0.25,-0.42 --supply-world=-0.25,-0.42 --text
+```
+
+怎么看结果：
+
+- 开头的「按臂汇总」：`b` 两边取的块都能放，`l` 只有左臂取的能放，`r` 只有右臂，`x` 都放不到。布局里放在 `l` 格的块，要从左边取料区拿。
+- 每个取料点一张表：先写官方会用哪条臂、顶抓还是侧抓、倾角多少（40 mm 积木可能被官方选成侧抓）、抓持偏移；
+  格子里 `o` 是够得到，字母是失败在哪一步（`M` 目标上方、`T` 抓取点上方、`L` 下落、`U` 抬高、`C` 后撤）。
+- 「参照 左臂/右臂竖直顶抓」两张表和取料点无关，看这条臂本身的范围。
+- 只算运动学：不含碰撞、关节速度、阻抗误差。`o` 是必要条件，不是充分条件；边缘格子上真机前先用 `place_block --hover-only` 试。
+
+需要：官方 lite-grasp（`--skill`，或环境变量 `LITE_GRASP_PKG`，或常见位置）、官方 URDF（`--urdf`、`LITE_URDF`，或按官方的找法）、numpy、pinocchio。
+没有 cv2 时自动放一个空的占位模块（只为能导入官方代码，计算用不到）。
 
 ## 第二期：搭建流程
 
@@ -148,5 +181,6 @@ python3 -m harness.cli build --auto                            # 只在模拟里
 | `approval.py` | 放行：zenity 弹窗、终端、模拟 |
 | `supply.py` | 观测格式、取料区候选、挑哪一块 |
 | `store.py` | 搭建记录目录、原子写、锁 |
+| `reach.py`、`cli_reach.py` | 放置可达表：照官方 `place_on_block` 的步骤，用官方运动学离线逐格算 |
 
 改参数只改 [config/tuning.yaml](../config/tuning.yaml)；还没实测的写 `null`，相关检查会报 `unknown`。

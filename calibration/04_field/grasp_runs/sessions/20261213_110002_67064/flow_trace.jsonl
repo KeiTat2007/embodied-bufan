@@ -1,0 +1,2 @@
+{"ts": "2026-12-13T11:00:31", "phase": "up", "ok": true, "prev": "down", "round": 0, "detail": {"joints_ready": true, "camera_ready": true, "archived": {"dir": "$HOME/bisia/lite_hackthon_repo-main_new/lite_ws/grasp_runs/archive/20261213_110031", "files": [".grab_state.json"]}}, "next_allowed": ["detect", "up", "down"]}
+{"ts": "2026-12-13T11:01:59", "phase": "down", "ok": true, "prev": "up", "round": 0, "detail": {"unloaded_verified": true}, "next_allowed": ["up"]}

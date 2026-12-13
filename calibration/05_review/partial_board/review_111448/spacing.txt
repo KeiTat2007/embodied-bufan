@@ -1,0 +1,10 @@
+20261213_111448_72018 plane fit RMS mm 1.87 top depth median for yellow valid count 5
+P0 to P1 mm 118.7
+P0 to P2 mm 119.1
+P0 to P3 mm 225.0
+axes angle deg 90.36
+20261213_111828_73584 plane fit RMS mm 1.92 top depth median for yellow valid count 0
+P0 to P1 mm 118.5
+P0 to P2 mm 118.4
+P0 to P3 mm 221.9
+axes angle deg 90.85

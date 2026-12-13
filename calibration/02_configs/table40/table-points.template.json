@@ -1,0 +1,56 @@
+{
+  "format": "team-board-points/1",
+  "note": "桌面虚拟网格，每格 40 mm。world 填各标记对应的实测世界坐标 [x,y]（米），surface_z_m 填实测桌面高度（米）。未填写前不能用于标定。",
+  "edge_mm": 40,
+  "surface_z_m": null,
+  "points": [
+    {
+      "name": "P0",
+      "grid": [
+        0,
+        0
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null
+    },
+    {
+      "name": "P1",
+      "grid": [
+        2,
+        0
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null
+    },
+    {
+      "name": "P2",
+      "grid": [
+        0,
+        2
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null
+    },
+    {
+      "name": "P3",
+      "grid": [
+        -2,
+        -2
+      ],
+      "world": [
+        null,
+        null
+      ],
+      "z_top": null
+    }
+  ]
+}

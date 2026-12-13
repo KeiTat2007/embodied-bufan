@@ -1,0 +1,17 @@
+{
+  "session": "20261213_110715_69549",
+  "name": "P0",
+  "color": "yellow",
+  "grid": [
+    0.5,
+    0.5
+  ],
+  "world": [
+    -0.0155,
+    -0.5898
+  ],
+  "z_top": 0.50325,
+  "ray_gap_mm": 3.0,
+  "match_min": 0.833,
+  "fit_ready": false
+}

@@ -1,4 +1,4 @@
-# Prime Lite 黑客松团队仓库
+# 具身不凡 · Prime Lite 黑客松团队仓库
 
 USTC Physical AI Open Hackathon 2026（2026-12-11 至 12-13，**12-13 上午 11:30 前提交材料**）。
 

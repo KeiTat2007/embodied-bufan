@@ -7,6 +7,7 @@
   check-config            检查参数文件 config/tuning.yaml
   第二期（搭建流程，见 cli_build.py）
   doctor、start、status、observe、up、pick、place、verify、retreat、down、resolve、reset、build --auto
+  reach                   离线算放置可达表（官方运动学，不发指令，见 cli_reach.py）
 
 输出：默认打印一个 JSON（给程序和模型读）；plan 加 --text 打印给人看的中文摘要。
 退出码：0 = 成功、没有错误；1 = 检查发现错误（看输出里的 issues）；2 = 输入读不了或参数文件有问题。
@@ -195,6 +196,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     from . import cli_build          # 第二期：搭建流程的命令
     cli_build.register(sub)
+    from . import cli_reach          # 放置可达表（离线，官方运动学）
+    cli_reach.register(sub)
     return p
 
 
@@ -211,6 +214,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if getattr(args, "text", False) and args.command == "status":
         from .cli_build import render_status_text
         print(render_status_text(payload))
+    elif getattr(args, "text", False) and args.command == "reach":
+        from .reach import render_text
+        print(render_text(payload) if payload.get("ok") else f"输入有问题：{payload.get('error')}")
     elif getattr(args, "text", False):
         print(render_plan_text(payload) if "error" not in payload else f"输入有问题：{payload['error']}")
     else:

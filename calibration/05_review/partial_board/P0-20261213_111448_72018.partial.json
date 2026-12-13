@@ -1,0 +1,20 @@
+{
+  "name": "P0",
+  "grid": [
+    0.5,
+    0.5
+  ],
+  "color": "yellow",
+  "session": "20261213_111448_72018",
+  "arm": "left",
+  "world": [
+    -0.0099,
+    -0.4875
+  ],
+  "z_top": 0.50453,
+  "ray_gap_mm": 2.4,
+  "match_min": 0.917,
+  "n_features": 95,
+  "depth_check_ok": null,
+  "replan": false
+}

@@ -1,0 +1,115 @@
+{
+ "boot_id": "76f6ee88-03a6-411a-9fa4-5f9a1657a2b9",
+ "at": "2026-12-13 10:36:43",
+ "domain": 12,
+ "domain_source": "env:ROS_DOMAIN_ID",
+ "confirmed_by": "user-env",
+ "confirmed_by_user": true,
+ "calib": {
+  "ok": true,
+  "items": [
+   {
+    "name": "1 手眼 JSON 可解析",
+    "ok": true,
+    "detail": "$HOME/bisia/lite_hackthon_repo-main_new/lite_ws/.dsh/skills/lite-grasp/config/wrist_camera_handeye.json"
+   },
+   {
+    "name": "2 left 内参/分辨率/D",
+    "ok": true,
+    "detail": "fx=542.9 fy=544.9 cx=794.9 cy=294.6 res=[1280, 720] D=5"
+   },
+   {
+    "name": "3 left 非占位内参",
+    "ok": true,
+    "detail": "fx=542.9"
+   },
+   {
+    "name": "4 left rms≤3px",
+    "ok": true,
+    "detail": "rms=2.75px"
+   },
+   {
+    "name": "2 right 内参/分辨率/D",
+    "ok": true,
+    "detail": "fx=538.3 fy=536.4 cx=503.1 cy=393.8 res=[1280, 720] D=5"
+   },
+   {
+    "name": "3 right 非占位内参",
+    "ok": true,
+    "detail": "fx=538.3"
+   },
+   {
+    "name": "4 right rms≤3px",
+    "ok": true,
+    "detail": "rms=2.77px"
+   },
+   {
+    "name": "5 left URDF↔JSON 外参",
+    "ok": true,
+    "detail": "Δxyz=0.00mm Δrpy=0.00°"
+   },
+   {
+    "name": "5 right URDF↔JSON 外参",
+    "ok": true,
+    "detail": "Δxyz=0.00mm Δrpy=0.00°"
+   },
+   {
+    "name": "6 头相机 joint",
+    "ok": true,
+    "detail": "head_camera_joint 存在"
+   },
+   {
+    "name": "6 HEAD_OPTICAL_OFFSET",
+    "ok": true,
+    "detail": "offset=None（§4 #8 现场结论：头 z 以腕链三角化为准；head_calibration reviewed=False, applied_in_pipeline=None）"
+   },
+   {
+    "name": "7 标定存档",
+    "ok": true,
+    "detail": "$HOME/.calib/dsh_calib_5/final_extrinsics.json"
+   },
+   {
+    "name": "7 跨次索引 INDEX",
+    "ok": true,
+    "detail": "$HOME/.calib/INDEX.md"
+   },
+   {
+    "name": "7 存档晚于 URDF/相机改动",
+    "ok": true,
+    "detail": "archive=2026-12-13 10:10:58 urdf=2026-12-13 08:30:34"
+   },
+   {
+    "name": "8 头/腕交叉复核",
+    "ok": null,
+    "detail": "推荐项，需人工/腕链三角化复核，未自动判定"
+   }
+  ],
+  "override": "existing-ok",
+  "checked_at": "2026-12-13 10:36:43"
+ },
+ "can": {
+  "ok": true,
+  "bitrate": "1000000",
+  "items": [
+   {
+    "iface": "can0",
+    "exists": true,
+    "up": true,
+    "state": "ERROR-ACTIVE",
+    "bitrate": "1000000",
+    "ok": true,
+    "brought_up_by": null
+   },
+   {
+    "iface": "can1",
+    "exists": true,
+    "up": true,
+    "state": "ERROR-ACTIVE",
+    "bitrate": "1000000",
+    "ok": true,
+    "brought_up_by": null
+   }
+  ],
+  "checked_at": "2026-12-13 10:36:43"
+ }
+}

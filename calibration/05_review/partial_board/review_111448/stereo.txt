@@ -1,0 +1,7 @@
+P0 inter-ray distance mm 62.86 estimated z mm 540.8
+P1 inter-ray distance mm 71.49 estimated z mm 544.1
+P2 inter-ray distance mm 47.41 estimated z mm 534.0
+P3 inter-ray distance mm 71.9 estimated z mm 544.5
+P0 to P1 planar separation mm 99.5
+P0 to P2 planar separation mm 88.2
+P0 to P3 planar separation mm 147.0

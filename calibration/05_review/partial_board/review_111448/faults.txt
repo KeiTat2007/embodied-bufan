@@ -1,0 +1,42 @@
+grasp_runs/sessions/20261213_110002_67064
+134:[ros2_control_node-1] [WARN] [1797130881.590347732] [lite_driver]: ⚠️ 关节 'right_elbow_pitch'（can_id=24）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=37.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志��若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+135:[bridge_node-3] [WARN] [1797130881.591479813] [lite_bridge]: 安全状态降级至 level=2(FAULT(2))（lite_driver/can1）：flags=0x8 [MOTOR_FAULT]；具体是哪个关节见驱动侧同刻的告警（同一条总线、相近时间戳）
+138:[ros2_control_node-1] [WARN] [1797130881.600324529] [lite_driver]: ⚠️ 关节 'right_shoulder_roll'（can_id=22）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=40.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志里若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+139:[ros2_control_node-1] [WARN] [1797130881.600357000] [lite_driver]: ⚠️ 关节 'right_shoulder_yaw'（can_id=23）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=31.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志里若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+151:[ros2_control_node-1] [WARN] [1797130881.800341510] [lite_driver]: ⚠️ 关节 'right_wrist_yaw'（can_id=25）**通讯超时**：已 209 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+152:[ros2_control_node-1] [WARN] [1797130881.800382375] [lite_driver]: ⚠️ 关节 'right_wrist_roll'（can_id=26）**通讯超时**：已 209 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+153:[ros2_control_node-1] [WARN] [1797130881.800392070] [lite_driver]: ⚠️ 关节 'right_wrist_pitch'（can_id=27）**通讯超时**：已 209 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+154:[ros2_control_node-1] [WARN] [1797130881.800402246] [lite_driver]: ⚠️ 关节 'right_gripper'（can_id=28）**通讯超时**：已 209 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+155:[bridge_node-3] [WARN] [1797130881.801577087] [lite_bridge]: 安全状态降级至 level=2(FAULT(2))（lite_driver/can1）：flags=0x2 [RX_TIMEOUT]；具体是哪个关节见驱动侧同刻的告警（同一条总线、相近时间戳）
+156:[ros2_control_node-1] [WARN] [1797130881.831963844] [lite_driver]: ⚠️ 关节 'right_shoulder_roll'（can_id=22）**通讯超时**：已 202 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+157:[ros2_control_node-1] [WARN] [1797130881.832037418] [lite_driver]: ⚠️ 关节 'right_shoulder_yaw'（can_id=23）**通讯超时**：已 202 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+158:[ros2_control_node-1] [WARN] [1797130881.832045354] [lite_driver]: ⚠️ 关节 'right_elbow_pitch'（can_id=24）**通讯超时**：已 202 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+159:[bridge_node-3] [WARN] [1797130882.026539001] [lite_bridge]: 已清除 FAULT（原原因：安全状态降级（level=2，来源=lite_driver/can1））；当前 state=ACTIVE active='lite_move_controller'
+188:[bridge_node-3] [INFO] [1797130911.151416171] [lite_bridge]: set_mode → ZERO_TORQUE：已切换到 ZERO_TORQUE（零力矩（MIT；电机带电但不出力，有阻尼感））
+11:[11:00:59] jpath(smooth) left: span=1.805 rad, 理论 10.8s (峰值 0.25 rad/s), 超时 19s park_demo
+12:[11:01:08] jpath(smooth) left: span=1.805 rad, 理论 10.8s (峰值 0.25 rad/s), 超时 19s park_hang
+13:[11:01:16] jpath(smooth) right: span=2.134 rad, 理论 12.8s (峰值 0.25 rad/s), 超时 21s park_demo
+14:[11:01:22] WATCHDOG: state=FAULT arb=FAULT mode=HOLD -> 自动恢复
+16:[11:01:23] WATCHDOG: state=FAULT arb=IDLE mode=TRACKING -> 自动恢复
+20:[11:01:33] jpath(smooth) right: span=1.511 rad, 理论 9.1s (峰值 0.25 rad/s), 超时 17s park_hang
+98:[move_controller_node-1] [ERROR] [1797130881.607399293] [lite_move_controller]: 进入 FAULT：底层安全故障：模式 TRACKING（mit） controller=tracking_controller[active]；仲裁 FAULT active=''  ⚠️ 处于 FAULT：调用 ~/clear_fault 才能恢复仲裁。原因：数据源 'lite_move_controller' 当前未被授权，命令被丢弃
+101:[move_controller_node-1] [ERROR] [1797130882.106214689] [lite_move_controller]: 进入 FAULT：底层安全故障：模式 HOLD（mit） controller=hold_controller[active]；仲裁 FAULT active=''  ⚠️ 处于 FAULT：调用 ~/clear_fault 才能恢复仲裁。原因：安全状态降级（level=2，来源=lite_driver/can1）  ⚠️ 当前模式**不跟随上层指令**（要跟踪请切 TRACKING）。
+{"ts": "2026-12-13T11:01:59", "phase": "down", "ok": true, "prev": "up", "round": 0, "detail": {"unloaded_verified": true}, "next_allowed": ["up"]}
+grasp_runs/sessions/20261213_111828_73584
+139:[ros2_control_node-1] [WARN] [1797132082.418968759] [lite_driver]: ⚠️ 关节 'right_shoulder_roll'（can_id=22）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=46.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志里若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+140:[ros2_control_node-1] [WARN] [1797132082.419009362] [lite_driver]: ⚠️ 关节 'right_shoulder_yaw'（can_id=23）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=34.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志里若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+141:[ros2_control_node-1] [WARN] [1797132082.419016190] [lite_driver]: ⚠️ 关节 'right_elbow_pitch'（can_id=24）**电机固件报出故障**：fault_bits=0x02 [栅极驱动]，温度=37.0°C。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 降级日志里若只有 level 没有原因，就是这一条（桥只打 message，而 message 由驱动留空）。
+142:[bridge_node-3] [WARN] [1797132082.423934168] [lite_bridge]: 安全状态降级至 level=2(FAULT(2))（lite_driver/can1）：flags=0x8 [MOTOR_FAULT]；具体是哪个关节见驱动侧同刻的告警（同一条总线、相近时间戳）
+155:[ros2_control_node-1] [WARN] [1797132082.608964109] [lite_driver]: ⚠️ 关节 'right_wrist_yaw'（can_id=25）**通讯超时**：已 200 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+156:[ros2_control_node-1] [WARN] [1797132082.609006583] [lite_driver]: ⚠️ 关节 'right_wrist_roll'（can_id=26）**通讯超时**：已 200 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+157:[ros2_control_node-1] [WARN] [1797132082.609020953] [lite_driver]: ⚠️ 关节 'right_wrist_pitch'（can_id=27）**通讯超时**：已 200 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+158:[ros2_control_node-1] [WARN] [1797132082.609027431] [lite_driver]: ⚠️ 关节 'right_gripper'（can_id=28）**通讯超时**：已 200 ms 未收到任何帧（阈值 200 ms，总线 can1）。这会把安全等级推到 FAULT(level=2)，桥随即降级 —— 桥那行 flags=0x2 [RX_TIMEOUT] 说的就是这里。请检查该电机的供电 / CAN 接线 / 是否真正挂在 can1 上，可用 `ros2 run lite_driver robstride_discover --iface can1` 核对在线情况。
+178:[bridge_node-3] [WARN] [1797132090.999274582] [lite_bridge]: 安全状态降级至 level=2(FAULT(2))（lite_driver/can1）：flags=0x8 [MOTOR_FAULT]；具体是哪个关节见驱动侧同刻的告警（同一条总线、相近时间戳）
+195:[bridge_node-3] [INFO] [1797132097.209984389] [lite_bridge]: set_mode → ZERO_TORQUE：已切换到 ZERO_TORQUE（零力矩（MIT；电机带电但不出力，有阻尼感））
+29:[11:21:19] jpath(smooth) right: span=1.764 rad, 理论 10.6s (峰值 0.25 rad/s), 超时 19s park_hang
+30:[11:21:22] WATCHDOG: state=FAULT arb=FAULT mode=HOLD -> 自动恢复
+32:[11:21:24] WATCHDOG: state=FAULT arb=IDLE mode=TRACKING -> 自动恢复
+165:[move_controller_node-1] [ERROR] [1797132082.481324276] [lite_move_controller]: 进入 FAULT：底层安全故障：模式 TRACKING（mit） controller=tracking_controller[active]；仲裁 FAULT active=''  ⚠️ 处于 FAULT：调用 ~/clear_fault 才能恢复仲裁。原因：安全状态降级（level=2，来源=lite_driver/can1）
+168:[move_controller_node-1] [ERROR] [1797132082.729925282] [lite_move_controller]: 进入 FAULT：底层安全故障：模式 HOLD（mit） controller=hold_controller[active]；仲裁 FAULT active=''  ⚠️ 处于 FAULT：调用 ~/clear_fault 才能恢复仲裁。原因：数据源 'lite_move_controller' 当前未被授权，命令被丢弃  ⚠️ 当前模式**不跟随上层指令**（要跟踪请切 TRACKING）。
+182:[move_controller_node-1] [ERROR] [1797132091.080254498] [lite_move_controller]: 进入 FAULT：底层安全故障：模式 HOLD（mit） controller=hold_controller[active]；仲裁 FAULT active=''  ⚠️ 处于 FAULT：调用 ~/clear_fault 才能恢复仲裁。原因：安全状态降级（level=2，来源=lite_driver/can1）  ⚠️ 当前模式**不跟随上层指令**（要跟踪请切 TRACKING）。
+{"ts": "2026-12-13T11:21:45", "phase": "down", "ok": true, "prev": "tri", "round": 1, "detail": {"used_arms": ["right"], "unloaded_verified": true}, "next_allowed": ["up"]}
