@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -222,6 +222,7 @@ class Session:
     build: Build
     lock: store.BuildLock
     command: str
+    extra_locks: List[store.BuildLock] = field(default_factory=list)
 
     @classmethod
     def open(cls, command: str, build_id: Optional[str] = None, root: Optional[Path] = None) -> "Session":
@@ -250,7 +251,15 @@ class Session:
         store.append_jsonl(self.build_dir / "events.jsonl",
                            {"at": store.now_text(), "command": self.command, "kind": kind, **data})
 
+    def add_lock(self, lock: store.BuildLock) -> None:
+        """再拿一把锁（比如机器人锁），close 时一起放。拿不到抛 StoreError。"""
+        lock.acquire(self.command)
+        self.extra_locks.append(lock)
+
     def close(self) -> None:
+        for lk in reversed(self.extra_locks):
+            lk.release()
+        self.extra_locks = []
         self.lock.release()
 
     def __enter__(self) -> "Session":

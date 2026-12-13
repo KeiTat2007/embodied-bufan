@@ -47,6 +47,14 @@ def fast_root() -> Path:
 class FastCtx(Ctx):
     fcfg: Optional[FastConfig] = None
     pixels: Optional[Pixels] = None
+    cfg_digest: Optional[str] = None        # 这次搭建生效参数（harness + fastbuild）的摘要，放行要和它对得上
+
+    def save(self) -> None:
+        """账本落盘。落盘之后，之前调官方流程留下的"正在调用"标记才可以清掉（结果已经记进账本）。"""
+        super().save()
+        committed = getattr(self.flow, "committed", None)
+        if committed is not None:
+            committed()
 
 
 # ---------------- 模拟取料区 ----------------
@@ -79,7 +87,8 @@ runner_sim_supply_original = runner.sim_supply
 
 def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, config_path: Optional[str] = None,
                 board_path: Optional[str] = None, surface_z: Optional[float] = None, keep_order: bool = False,
-                root: Optional[Path] = None, force: bool = False) -> Tuple[Path, Dict[str, Any]]:
+                root: Optional[Path] = None, force: bool = False, fast_path: Optional[str] = None
+                ) -> Tuple[Path, Dict[str, Any]]:
     """用 harness 的 start（同样的检查和记录格式），只换掉模拟取料区的摆法和运行目录。"""
     old = runner.sim_supply
     runner.sim_supply = spread_supply
@@ -90,54 +99,120 @@ def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, con
     finally:
         runner.sim_supply = old
     b = Build(store.read_json(bdir / "build.json"))
-    b.d["fast"] = {"version": 1, "grant": None, "placed_count": 0}
+    f = load_fast(fast_path)
+    b.d["fast"] = {"version": 1, "grant": None, "placed_count": 0, "running": None,
+                   "config_snapshot": snapshot_fast(f)}
     store.write_json_atomic(bdir / "build.json", b.d)
     return bdir, plan
 
 
+def snapshot_fast(f: FastConfig) -> Dict[str, Any]:
+    vals = f.as_dict()
+    return {"source": f.source, "values": vals, "phrases": dict(f.phrases),
+            "digest": runner.config_digest(vals, f.phrases)}
+
+
+def fast_config_for_build(ctx_build: Build, fast_path: Optional[str] = None) -> Tuple[FastConfig, List[str]]:
+    """这次搭建的 fastbuild 参数：默认是 start 时的快照。显式给了 --fast-config（或设了 FASTBUILD_CONFIG）
+    且和快照不同：fastbuild 参数只影响视觉和放行合并，不影响计划，所以接受，但更新快照、收回放行（返回改了哪些项）。"""
+    from .config import ENV_FAST, SPEC_BY_KEY
+    fd = ctx_build.d.setdefault("fast", {"version": 1, "grant": None, "placed_count": 0})
+    snap = fd.get("config_snapshot")
+    if not snap:
+        f = load_fast(fast_path)
+        fd["config_snapshot"] = snapshot_fast(f)
+        return f, []
+    vals = {k: v for k, v in snap["values"].items() if k in SPEC_BY_KEY}
+    missing = [k for k in SPEC_BY_KEY if k not in vals]
+    if missing:
+        cur = load_fast(fast_path).as_dict()
+        vals.update({k: cur[k] for k in missing})
+    base = FastConfig(vals, f"{snap.get('source')}（start 时的快照）", snap.get("phrases"))
+    if not (fast_path or os.environ.get(ENV_FAST)):
+        return base, []
+    now = load_fast(fast_path)
+    changed = sorted(k for k in SPEC_BY_KEY if now[k] != base[k])
+    if now.phrases != base.phrases:
+        changed.append("phrases")
+    if not changed:
+        return base, []
+    fd["config_snapshot"] = snapshot_fast(now)
+    return now, changed
+
+
 # ---------------- 官方流程 ----------------
 
-INFLIGHT = "inflight.json"
+INFLIGHT = store.INFLIGHT_FILE
 # 认得出是官方流程（或模拟器）的进程：run_grab_flow.sh 会 exec 成 grab_flow.py，pid 不变
 _OFFICIAL_MARKS = ("grab_flow", "fastbuild.simcam")
 
 
 class TrackedFlow(OfficialFlow):
-    """调官方流程时，把子进程的 pid 记进搭建目录的 inflight.json，正常返回（含超时）后删掉。
+    """调官方流程时在搭建目录的 inflight.json 里记"正在调用、结果还没记进账本"。
 
-    官方进程是单独会话启动的（start_new_session）：fastbuild 被打断（比如智能体软件的命令超时把它杀了）
-    时官方进程不会跟着停，而搭建的锁随 fastbuild 进程一起失效。下一条 fastbuild 命令打开搭建时
-    看到这个文件还在，就知道"上一条官方命令的结果没记进账本"，见 check_inflight。"""
+    - 启动子进程**之前**就写下这次调用（步骤、命令行），启动后补上 pid；
+    - 子进程返回后**不删**：要等调用方把结果记进账本（ctx.save()）或命令正常结束，才由 committed() 删；
+    - 同一条命令里连着调了几次、中间没落盘，就都留在 calls 里。
+
+    官方进程是单独会话启动的（start_new_session）：fastbuild 在等它、或拿到结果还没落盘时被打断
+    （比如智能体软件的命令超时把它杀了），官方进程不会跟着停，搭建锁却随 fastbuild 进程失效。
+    下一条 fastbuild 命令打开搭建时看到这个文件还在，就知道"有官方调用的结果没记进账本"，见 check_inflight。"""
 
     def __init__(self, *a: Any, inflight: Optional[Path] = None, **kw: Any):
         self._inflight = inflight
-        self._phase: Optional[str] = None
-        self._lp = None
         super().__init__(*a, **kw)
 
-    @property
-    def last_proc(self):  # type: ignore[override]
-        return self._lp
-
-    @last_proc.setter
-    def last_proc(self, proc) -> None:
-        self._lp = proc
-        if proc is not None and self._inflight is not None:
-            store.write_json_atomic(self._inflight, {
-                "pid": proc.pid, "phase": self._phase, "argv": [str(x) for x in (proc.args or [])][-6:],
-                "at": store.now_text(), "t": time.time()})
-
-    def run(self, phase: str, args=(), timeout_s: float = 300.0):  # type: ignore[override]
-        self._phase = phase
+    def _calls(self) -> List[Dict[str, Any]]:
+        if self._inflight is None or not self._inflight.is_file():
+            return []
         try:
-            return super().run(phase, args, timeout_s)
-        finally:
-            # 正常返回（包括超时）都由 harness 自己处理：超时会锁住搭建并记下 pid
-            if self._inflight is not None:
-                try:
-                    self._inflight.unlink()
-                except OSError:
-                    pass
+            d = store.read_json(self._inflight)
+        except store.StoreError:
+            return []
+        calls = d.get("calls")
+        if isinstance(calls, list):
+            return [c for c in calls if isinstance(c, dict)]
+        return [d] if d.get("phase") else []
+
+    def _write(self, calls: List[Dict[str, Any]]) -> None:
+        assert self._inflight is not None
+        if not calls:
+            self.committed()
+            return
+        last = calls[-1]
+        store.write_json_atomic(self._inflight, {**{k: last.get(k) for k in ("pid", "phase", "argv", "at", "t")},
+                                                 "calls": calls})
+
+    def _before_start(self, phase: str, argv) -> None:
+        if self._inflight is None:
+            return
+        calls = self._calls()
+        calls.append({"pid": None, "phase": phase, "argv": [str(x) for x in argv][-6:], "at": store.now_text(),
+                      "t": time.time()})
+        self._write(calls)
+
+    def _after_start(self, proc) -> None:
+        if self._inflight is None:
+            return
+        calls = self._calls() or [{"phase": None, "argv": [], "at": store.now_text(), "t": time.time()}]
+        calls[-1]["pid"] = proc.pid
+        self._write(calls)
+
+    def _start_failed(self) -> None:
+        if self._inflight is None:
+            return
+        calls = self._calls()
+        if calls:
+            calls.pop()
+        self._write(calls)
+
+    def committed(self) -> None:
+        """调用的结果已经记进账本：清掉标记。"""
+        if self._inflight is not None:
+            try:
+                self._inflight.unlink()
+            except OSError:
+                pass
 
 
 def _proc_alive(pid: int) -> Optional[bool]:
@@ -199,16 +274,50 @@ def check_inflight(ctx: "FastCtx") -> None:
     phase = info.get("phase") or "?"
     pid = info.get("pid") if isinstance(info.get("pid"), int) else None
     state = {True: "还在运行", False: "已经结束", None: "不知道还在不在运行"}[info.get("alive")]
+    phases = [str(c.get("phase")) for c in info.get("calls") or []] or [phase]
     if not ctx.build.blocked:
-        A.block(ctx, f"上一条 fastbuild 命令在等官方 {phase}（pid {pid}，开始于 {info.get('at', '?')}）时被打断了，"
-                     f"那个官方进程{state}，它的结果没记进账本。不要重发动作；先 status，"
+        A.block(ctx, f"上一条 fastbuild 命令调用官方 {'、'.join(phases)} 后被打断了（最后一个 pid {pid}，"
+                     f"开始于 {info.get('at', '?')}），那个官方进程{state}，结果没记进账本。不要重发动作；先 status，"
                      f"等官方进程结束、B 到现场看清实际情况后 resolve",
                 pid=pid if info.get("alive") is not False else None)
-        ctx.session.event("inflight_found", **{k: info.get(k) for k in ("pid", "phase", "at", "alive")})
+        ctx.session.event("inflight_found", **{k: info.get(k) for k in ("pid", "phase", "at", "alive")},
+                          phases=phases)
+    else:
+        ctx.save()      # 已经锁住：block 里记下的东西不动，只是标记已经并进锁里了
+    # 先锁住、落盘（上面），再收回放行：顺序反过来的话，收回放行时的落盘会先把标记清掉
+    revoke_grant(ctx, "上一条命令在调用官方流程时被打断")
+
+
+def revoke_grant(ctx: "FastCtx", why: str) -> None:
+    """收回自动搭建的放行（下次 auto 要 B 重新放行）。"""
+    f = ctx.build.d.setdefault("fast", {"version": 1, "grant": None, "placed_count": 0})
+    if f.get("grant"):
+        f["grant"] = None
+        ctx.session.event("grant_revoked", why=why, t=round(time.time(), 3))
+        ctx.save()
+
+
+def check_interrupted(ctx: "FastCtx") -> None:
+    """上一条命令没有正常结束（被杀、异常），就算没在调官方流程，放行也收回。"""
+    f = ctx.build.d.setdefault("fast", {"version": 1, "grant": None, "placed_count": 0})
+    prev = f.get("running")
+    if prev:
+        ctx.session.event("interrupted_command", previous=prev)
+        revoke_grant(ctx, f"上一条命令 {prev.get('command')} 没有正常结束")
+    f["running"] = {"command": ctx.session.command, "pid": os.getpid(), "at": store.now_text()}
+    ctx.save()
+
+
+def finish_ctx(ctx: "FastCtx", keep_grant: bool = True, why: str = "") -> None:
+    """命令正常结束：按需收回放行、清掉"正在运行"、把账本落盘（同时清掉已经记进账本的调用标记），放锁。"""
     try:
-        (Path(bdir) / INFLIGHT).unlink()
-    except OSError:
-        pass
+        if not keep_grant:
+            revoke_grant(ctx, why or f"{ctx.session.command} 之后")
+        f = ctx.build.d.setdefault("fast", {})
+        f["running"] = None
+        ctx.save()
+    finally:
+        ctx.session.close()
 
 
 def official_for(build: Build, bdir: Path, fcfg: FastConfig) -> OfficialFlow:
@@ -243,8 +352,9 @@ def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[P
     s = Session.open(command, root=root or fast_root())
     try:
         b = s.build
-        cfg: Config = load_config(config_path).with_overrides(b.d.get("config_overrides") or {})
-        fcfg = load_fast(fast_path)
+        s.add_lock(store.RobotLock(b.d["official"]["state"]))
+        cfg: Config = runner.config_for_build(b, config_path)
+        fcfg, fchanged = fast_config_for_build(b, fast_path)
         layout = load_layout(s.build_dir / "layout.json")
         structure = Structure(layout.blocks, StructureParams.from_config(cfg))
         frame = None if not b.d.get("board") else BoardFrame.from_dict(b.d["board"])
@@ -260,8 +370,14 @@ def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[P
             projector = lambda arm, xyz: run_projector(skill, arm, xyz, tmo)  # noqa: E731
         pixels = Pixels(fcfg, s.build_dir / "vision", pb=pb, projector=projector, sim=sim)
         b.d.setdefault("fast", {"version": 1, "grant": None, "placed_count": 0})
-        ctx = FastCtx(s, cfg, flow, approver, structure, frame, fcfg=fcfg, pixels=pixels)
+        digest = runner.config_digest({"harness": cfg.as_dict(),
+                                       "fast": (b.d["fast"].get("config_snapshot") or {}).get("digest")})
+        ctx = FastCtx(s, cfg, flow, approver, structure, frame, fcfg=fcfg, pixels=pixels, cfg_digest=digest)
         check_inflight(ctx)
+        if fchanged:
+            s.event("config_changed", keys=fchanged, source=fcfg.source)
+            revoke_grant(ctx, f"fastbuild 参数改了：{', '.join(fchanged)}")
+        check_interrupted(ctx)
         return ctx
     except Exception:
         s.close()

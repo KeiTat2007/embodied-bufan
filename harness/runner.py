@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 import shutil
@@ -33,7 +34,7 @@ from . import simflow, store
 from .actions import Ctx
 from .approval import Approver, HumanApprover, SimApprover
 from .board import BoardFrame, BoardError, default_frame_path, load_frame
-from .config import Config, load_config
+from .config import ENV_TUNING, Config, ConfigError, load_config
 from .layout import COLORS, HALF_BOARD, load_layout
 from .ledger import Build, Session, make_build
 from .official import OfficialError, OfficialFlow
@@ -116,6 +117,71 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_can_switch(r: Path, force: bool) -> None:
+    """切换 CURRENT 之前：旧搭建不能有正在跑的命令、没记进账本的官方调用；真机的旧搭建不能有未决动作。"""
+    cur = store.current_build_id(r)
+    if not cur or not (r / cur / "build.json").is_file():
+        return
+    odir = r / cur
+    other = store.lock_held_by_other(odir)
+    if other is not None:
+        raise StartError(f"当前搭建 {cur} 有命令正在运行（{other.get('command', '?')}，pid {other.get('pid', '?')}）。"
+                         f"等它结束再 start；--force 也不能跳过这一条。")
+    if (odir / store.INFLIGHT_FILE).is_file():
+        raise StartError(f"当前搭建 {cur} 有一次官方调用的结果还没记进账本（{store.INFLIGHT_FILE}）。"
+                         f"先对它运行 status，再由 B 核实后 resolve；--force 也不能跳过这一条。")
+    try:
+        old = Build(store.read_json(odir / "build.json"))
+    except store.StoreError:
+        return
+    pending = old.holding or old.action or old.blocked
+    if not pending:
+        return
+    if old.mode == "live":
+        raise StartError(f"当前搭建 {cur}（真机）还没收尾（手里有积木、动作做到一半或被锁住）。真机的状态是共用的，"
+                         f"新建搭建不能替它解除；先在它里面处理完（resolve / place / down）。")
+    if not force:
+        raise StartError(f"当前搭建 {cur} 还没收尾（手里有积木、动作做到一半或被锁住）。先处理完它；"
+                         f"确定要丢下它重新开始（只限模拟），加 --force。")
+
+
+# ---------------- 参数快照 ----------------
+
+def config_digest(values: Dict[str, Any], extra: Any = None) -> str:
+    text = json.dumps({"v": values, "x": extra}, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def snapshot_config(cfg: Config) -> Dict[str, Any]:
+    vals = cfg.as_dict()
+    return {"source": cfg.source, "values": vals, "digest": config_digest(vals)}
+
+
+def config_for_build(b: Build, config_path: Optional[str] = None) -> Config:
+    """这次搭建用的参数：默认就是 start 时的快照（之后改了参数文件或环境变量也不影响）。
+    显式给了 --config（或设了 HARNESS_TUNING）且和快照不同，就拒绝：结构、可达、放行都是按快照算的，
+    要用新参数请收尾后重新 start。旧的搭建记录没有快照时，照旧读参数文件。"""
+    overrides = b.d.get("config_overrides") or {}
+    snap = b.d.get("config_snapshot")
+    if not snap:
+        return load_config(config_path).with_overrides(overrides)
+    vals = dict(snap["values"])
+    from .config import SPEC_BY_KEY
+    missing = [k for k in SPEC_BY_KEY if k not in vals]
+    if missing:      # 代码更新后新加的参数：快照里没有，只能读文件
+        cur = load_config(config_path).as_dict()
+        vals.update({k: cur[k] for k in missing})
+    vals = {k: v for k, v in vals.items() if k in SPEC_BY_KEY}
+    base = Config(vals, f"{snap.get('source')}（start 时的快照）")
+    if config_path or os.environ.get(ENV_TUNING):
+        now = load_config(config_path)
+        changed = sorted(k for k in SPEC_BY_KEY if k in snap["values"] and now[k] != snap["values"][k])
+        if changed:
+            raise ConfigError(now.source, [f"参数和这次搭建 start 时的快照不一样：{', '.join(changed)}。"
+                                           f"计划、放行和动作检查都按快照算过；要用新参数，先把这次搭建收尾，再重新 start"])
+    return base.with_overrides(overrides)
+
+
 def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, config_path: Optional[str] = None,
                 board_path: Optional[str] = None, surface_z: Optional[float] = None, keep_order: bool = False,
                 root: Optional[Path] = None, force: bool = False, skill_dir: Optional[Path] = None
@@ -124,15 +190,7 @@ def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, con
     if mode not in ("sim", "live"):
         raise StartError("模式只能是 sim 或 live")
     r = root or store.run_root()
-    cur = store.current_build_id(r)
-    if cur and (r / cur / "build.json").is_file() and not force:
-        try:
-            old = Build(store.read_json(r / cur / "build.json"))
-        except store.StoreError:
-            old = None
-        if old is not None and (old.holding or old.action or old.blocked):
-            raise StartError(f"当前搭建 {cur} 还没收尾（手里有积木、动作做到一半或被锁住）。先处理完它；"
-                             f"确定要丢下它重新开始，加 --force。")
+    check_can_switch(r, force)
     lp = Path(layout_path)
     layout = load_layout(lp)
     cfg = load_config(config_path)
@@ -194,6 +252,7 @@ def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, con
     data = make_build(bid, mode, layout, str(lp.resolve()), _sha256(lp), plan, overrides,
                       None if frame is None else frame.to_dict(), official, sim_info,
                       float(cfg["layout.yaw_ignore_deg"]))
+    data["config_snapshot"] = snapshot_config(load_config(config_path))
     store.write_json_atomic(bdir / "build.json", data)
     store.append_jsonl(bdir / "events.jsonl", {"at": store.now_text(), "command": "start", "kind": "started",
                                                "mode": mode, "layout": str(lp)})
@@ -215,11 +274,13 @@ def official_for(build: Build, bdir: Path) -> OfficialFlow:
 
 
 def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[Path] = None,
-             config_path: Optional[str] = None) -> Ctx:
+             config_path: Optional[str] = None, robot_lock: bool = True) -> Ctx:
     s = Session.open(command, root=root)
     try:
         b = s.build
-        cfg: Config = load_config(config_path).with_overrides(b.d.get("config_overrides") or {})
+        if robot_lock:
+            s.add_lock(store.RobotLock(b.d["official"]["state"]))
+        cfg: Config = config_for_build(b, config_path)
         layout = load_layout(s.build_dir / "layout.json")
         structure = Structure(layout.blocks, StructureParams.from_config(cfg))
         frame = None if not b.d.get("board") else BoardFrame.from_dict(b.d["board"])
@@ -235,7 +296,7 @@ def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[P
 def read_only_ctx(root: Optional[Path] = None, config_path: Optional[str] = None) -> Tuple[Ctx, bool]:
     """status 用：不拿锁也能看（另一条命令正在跑时也能查）。返回 (ctx, 是否拿到了锁)。"""
     try:
-        return open_ctx("status", root=root, config_path=config_path), True
+        return open_ctx("status", root=root, config_path=config_path, robot_lock=False), True
     except store.StoreError as exc:
         if "另一个 harness 命令正在运行" not in str(exc):
             raise
@@ -245,7 +306,7 @@ def read_only_ctx(root: Optional[Path] = None, config_path: Optional[str] = None
     build = Build(store.read_json(bdir / "build.json"))
     lock = store.BuildLock(bdir)          # 没拿到，不会释放别人的锁
     s = Session(bdir, build, lock, "status")
-    cfg = load_config(config_path).with_overrides(build.d.get("config_overrides") or {})
+    cfg = config_for_build(build, config_path)
     layout = load_layout(bdir / "layout.json")
     structure = Structure(layout.blocks, StructureParams.from_config(cfg))
     frame = None if not build.d.get("board") else BoardFrame.from_dict(build.d["board"])

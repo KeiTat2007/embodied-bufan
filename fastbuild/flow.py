@@ -16,13 +16,17 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from harness import actions as A
 from harness import store
 from harness.ledger import RuleError
 
+from . import runtime
+from . import vision as V
 from .runtime import FastCtx
 
 DONE, NEED, FAILED, REFUSED, UNKNOWN = A.DONE, A.NEED, A.FAILED, A.REFUSED, A.UNKNOWN
@@ -50,11 +54,42 @@ def _fast(ctx: FastCtx) -> Dict[str, Any]:
 
 
 def _revoke(ctx: FastCtx, why: str) -> None:
-    f = _fast(ctx)
-    if f.get("grant"):
-        f["grant"] = None
-        _ev(ctx, "grant_revoked", why=why)
-        ctx.save()
+    runtime.revoke_grant(ctx, why)
+
+
+def _fresh_image(path: Optional[str], out) -> Optional[str]:
+    """这次调用写出的、存在且非空的图片；不是就返回 None。"""
+    from harness.official import fresh_file
+    return path if fresh_file(path, out.started_at) else None
+
+
+def _frame_problem(ctx: FastCtx, d: Dict[str, Any], bbox: List[float]) -> Optional[str]:
+    """官方 detect 带框时会重拍一帧、写回同一个文件。拿它和给框用的那一帧比：框内平均灰度差超过
+    fast.frame_diff_max 就认为不是同一个场景（框和深度不同帧），返回问题；对得上返回 None。"""
+    ref, cur = d.get("head_frame0"), d.get("head_image")
+    if not ref or not cur:
+        return "没有给框用的那一帧的副本，核对不了 detect 用的是不是同一帧"
+    try:
+        a = V.load_image(ref)
+        b = V.load_image(cur)
+    except Exception as exc:  # noqa: BLE001
+        return f"读不了头部图做帧核对：{type(exc).__name__}: {exc}"
+    if a.shape != b.shape:
+        return f"detect 用的帧尺寸 {list(b.shape[:2])} 和给框的图 {list(a.shape[:2])} 不同"
+    Hh, Ww = a.shape[:2]
+    x0, y0 = max(0, int(bbox[0])), max(0, int(bbox[1]))
+    x1, y1 = min(Ww, int(round(bbox[2])) + 1), min(Hh, int(round(bbox[3])) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return "框不在图内"
+    ga = a[y0:y1, x0:x1].astype("float32").mean(axis=-1)
+    gb = b[y0:y1, x0:x1].astype("float32").mean(axis=-1)
+    diff = float(abs(ga - gb).mean())
+    d.setdefault("frame_diffs", []).append(round(diff, 2))
+    lim = float(ctx.fcfg["fast.frame_diff_max"])
+    if diff > lim:
+        return (f"给框用的头部图和 detect 实际用的帧在框内平均差 {diff:.1f}（上限 {lim:g}）：场景变了，"
+                f"框和深度可能不是同一帧")
+    return None
 
 
 # ---------------- pick ----------------
@@ -115,6 +150,7 @@ def _need(ctx: FastCtx, a: Dict[str, Any], kind: str, image: Optional[str], hint
     r["next"] = [f"pick {tid} --click", f"pick {tid} {arg}（坐标由 B 给）", "retreat"]
     r["need"]["annotated"] = annotated
     r["need"]["by"] = "B"
+    r["need"]["why"] = why
     _ev(ctx, "need_input", target=tid, need_kind=kind, why=why)
     return r
 
@@ -189,8 +225,11 @@ def _detect_others(ctx: FastCtx, a: Dict[str, Any], target_bbox: List[float]) ->
             return A.unknown_result(ctx, out)
         if out.status == REFUSED:
             return A.official_refused(ctx, out)
+        fp = _frame_problem(ctx, d, bb)
+        if fp:
+            return A._abort_pick(ctx, a, f"测同色其他积木时，{fp}。停下这次识别", motion=False)
         tg = out.state.get("target") or {}
-        if out.ok and isinstance(tg.get("center_world"), list):
+        if out.ok and A.xy_ok(tg.get("center_world")):
             seen.append({"bbox": bb, "center_world": tg["center_world"], "z_top": tg.get("z_top")})
         _ev(ctx, "detect_other", target=a["target"], bbox=bb, ok=out.ok, center_world=tg.get("center_world"))
         ctx.save()
@@ -206,6 +245,7 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
     edge_m = None if not edge_mm else edge_mm / 1000.0
     retries = int(ctx.cfg["pick.tri_retries"])
     px = ctx.pixels
+    px.prefix = f"{a['target']}_a{t['attempts']}"        # 标注图按 编号_第几次 命名，日志指向当时的图
     while True:
         st = a["stage"]
         if st == "detect_frame":
@@ -226,7 +266,18 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.official_refused(ctx, out)
             if not out.ok:
                 return A._abort_pick(ctx, a, f"头部相机拍不到图：{out.reason}", motion=False)
-            d["head_image"] = _last_image(out)
+            img = _fresh_image(_last_image(out), out)
+            if img is None:
+                return A._abort_pick(ctx, a, f"detect 取图后没有这次拍的有效图片（{_last_image(out)!r}）", motion=False)
+            d["head_image"] = img
+            # 留一份给框用的这一帧：之后官方带框 detect 会重拍并写回同一个文件，要拿它核对是不是同一个场景
+            try:
+                ctx.pixels.out_dir.mkdir(parents=True, exist_ok=True)
+                f0 = ctx.pixels.out_dir / f"{d['tag']}_frame0{Path(img).suffix}"
+                shutil.copyfile(img, f0)
+                d["head_frame0"] = str(f0)
+            except OSError:
+                d["head_frame0"] = None
             d["head_cands"], d["cand_i"] = None, 0
             d["seen"], d["others_tried"] = [], []
             a["stage"] = "need_bbox"
@@ -251,13 +302,20 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                         pb=hc.get("pb"), seconds=hc.get("seconds"), annotated=hc.get("annotated"))
                     ctx.save()
                 cands = d["head_cands"]
+                if len(cands) > int(ctx.fcfg["fast.max_head_cands"]):
+                    return _need(ctx, a, "bbox", d.get("head_image"),
+                                 f"在头部图像上框出取料区里一块 {color} 积木（只框一块，不要框底板上的）",
+                                 f"头部图里有 {len(cands)} 个 {color} 候选，超过 {ctx.fcfg['fast.max_head_cands']} 个，"
+                                 f"不逐一试", d.get("head_annotated"), (d.get("source") or {}).get("bbox_px"))
                 if d["cand_i"] >= len(cands):
                     why = d.get("head_note") or (f"{len(cands)} 个候选都被 detect 或检查否掉了" if cands else "没有候选")
                     return _need(ctx, a, "bbox", d.get("head_image"),
                                  f"在头部图像上框出取料区里一块 {color} 积木（只框一块，不要框底板上的）", why,
                                  d.get("head_annotated"), (d.get("source") or {}).get("bbox_px"))
                 bx = cands[d["cand_i"]]["bbox"]
-                if int(ctx.fcfg["fast.detect_others"]) == 1 and len(cands) > 1:
+                # 同色配对要靠投影；投影关着时测邻块没有用，只会多花几次 detect
+                if (int(ctx.fcfg["fast.detect_others"]) == 1 and int(ctx.fcfg["fast.projector"]) == 1
+                        and len(cands) > 1):
                     r = _detect_others(ctx, a, bx)
                     if r is not None:
                         return r
@@ -266,11 +324,19 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.unknown_result(ctx, out)
             if out.status == REFUSED:
                 return A.official_refused(ctx, out)
+            fp = _frame_problem(ctx, d, bx)
+            if fp:
+                _ev(ctx, "frame_mismatch", target=a["target"], bbox=bx, why=fp)
+                return A._abort_pick(ctx, a, f"{fp}。停下这次识别（不换候选）", motion=False)
             reject = None if out.ok else out.reason
             tgt = out.state.get("target") or {}
             if reject is None:
                 h = tgt.get("height_m")
-                if edge_mm and isinstance(h, (int, float)):
+                if edge_mm and not A.finite(h):
+                    reject = f"官方 detect 没给出有效的物体高度（{h!r}），核对不了边长"
+                elif ctx.frame is not None and not A.xy_ok(tgt.get("center_world")):
+                    reject = f"官方 detect 没给出有效的位置（{tgt.get('center_world')!r}），判断不了是不是底板上的积木"
+                elif edge_mm and isinstance(h, (int, float)):
                     tol = ctx.cfg["pick.height_tol_pct"] / 100.0
                     if abs(h * 1000 - edge_mm) > tol * edge_mm:
                         reject = (f"框里物体高 {h * 1000:.0f} mm，和积木边长 {edge_mm:g} mm 差太多"
@@ -280,7 +346,7 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 bd = A.board_distance_m(ctx.frame, float(cw[0]), float(cw[1]))
                 if bd < ctx.cfg["supply.board_margin_coarse_mm"] / 1000.0:
                     reject = f"离底板边缘只有 {bd * 1000:.0f} mm（头部相机估计），可能是已经搭上去的"
-            if out.ok and isinstance(cw, list):
+            if out.ok and A.xy_ok(cw):
                 d.setdefault("seen", []).append({"bbox": bx, "center_world": cw, "z_top": tgt.get("z_top")})
             if reject is not None:
                 d["detect_tries"] += 1
@@ -318,7 +384,10 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.official_refused(ctx, out)
             if not out.ok:
                 return A._abort_pick(ctx, a, out.reason, motion=True)
-            d["demo_image"] = _last_image(out)
+            d["demo_image"] = _fresh_image(_last_image(out), out)
+            if d["demo_image"] is None:
+                return A._abort_pick(ctx, a, f"demo 成功但没有这次拍的腕部图（{_last_image(out)!r}），"
+                                             f"不能让人在不存在的图上补点", motion=True)
             gp = out.value("gripper_px")
             d["gripper_px"] = gp if isinstance(gp, list) and len(gp) == 2 else None
             d["tri_nomask"] = False
@@ -331,7 +400,13 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
             mask = None
             if u is None:
                 if d.get("tri_auto") is None:
-                    exp = px.expected_uvs(d["demo_image"], d.get("arm"), _points(d, edge_m, use_tri=False))
+                    px.prefix = f"{a['target']}_a{t['attempts']}"
+                    t_p = time.monotonic()
+                    try:
+                        exp = px.expected_uvs(d["demo_image"], d.get("arm"), _points(d, edge_m, use_tri=False))
+                    except Exception as exc:  # noqa: BLE001
+                        exp = {"ok": False, "uvs": [], "reason": f"{type(exc).__name__}: {exc}"}
+                    proj_s = round(time.monotonic() - t_p, 3)
                     try:
                         pk = px.wrist_point(d["demo_image"], color, exp["uvs"] if exp.get("ok") else None, "tri",
                                             d.get("gripper_px"))
@@ -343,7 +418,8 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                     d["tri_auto"] = pkd
                     _ev(ctx, "vision", target=a["target"], what="tri", ok=pkd["ok"], uv=pkd.get("value"),
                         why=pkd.get("why"), source=pkd.get("source"), expected=pkd["expected_info"],
-                        seconds=pkd.get("seconds"), annotated=pkd.get("annotated"))
+                        seconds=pkd.get("seconds"), projector_s=proj_s, pb=pkd.get("pb"),
+                        annotated=pkd.get("annotated"))
                     ctx.save()
                 pkd = d["tri_auto"]
                 if not pkd["ok"]:
@@ -376,6 +452,9 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A._abort_pick(ctx, a, out.reason, motion=True)
             tgt = out.state.get("target") or {}
             cw = tgt.get("center_world")
+            if ctx.frame is not None and not A.xy_ok(cw):
+                return A._abort_pick(ctx, a, f"tri 过了但官方没给出有效的位置（{cw!r}），判断不了是不是底板上的积木，不抓",
+                                     motion=True)
             if ctx.frame is not None and isinstance(cw, list) and len(cw) >= 2:
                 bd = A.board_distance_m(ctx.frame, float(cw[0]), float(cw[1]))
                 if bd < ctx.cfg["supply.board_margin_fine_mm"] / 1000.0:
@@ -403,7 +482,10 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.official_refused(ctx, out)
             if not out.ok:
                 return A._abort_pick(ctx, a, out.reason, motion=True)
-            d["pre_image"] = _last_image(out)
+            d["pre_image"] = _fresh_image(_last_image(out), out)
+            if d["pre_image"] is None:
+                return A._abort_pick(ctx, a, f"pre 成功但没有这次拍的腕部图（{_last_image(out)!r}），"
+                                             f"不能让人在不存在的图上补点", motion=True)
             d["grasp_auto"] = None
             a["stage"] = "need_uv_grasp"
             ctx.save()
@@ -412,7 +494,13 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
             u = A._take(given, "uv")
             if u is None:
                 if d.get("grasp_auto") is None:
-                    exp = px.expected_uvs(d["pre_image"], d.get("arm"), _points(d, edge_m, use_tri=True))
+                    px.prefix = f"{a['target']}_a{t['attempts']}"
+                    t_p = time.monotonic()
+                    try:
+                        exp = px.expected_uvs(d["pre_image"], d.get("arm"), _points(d, edge_m, use_tri=True))
+                    except Exception as exc:  # noqa: BLE001
+                        exp = {"ok": False, "uvs": [], "reason": f"{type(exc).__name__}: {exc}"}
+                    proj_s = round(time.monotonic() - t_p, 3)
                     try:
                         pk = px.wrist_point(d["pre_image"], color, exp["uvs"] if exp.get("ok") else None, "grasp",
                                             None)
@@ -422,7 +510,7 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                     d["grasp_auto"] = pkd
                     _ev(ctx, "vision", target=a["target"], what="grasp", ok=pkd["ok"], uv=pkd.get("value"),
                         why=pkd.get("why"), source=pkd.get("source"), seconds=pkd.get("seconds"),
-                        annotated=pkd.get("annotated"))
+                        projector_s=proj_s, pb=pkd.get("pb"), annotated=pkd.get("annotated"))
                     ctx.save()
                 pkd = d["grasp_auto"]
                 if not pkd["ok"]:
@@ -436,8 +524,11 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.official_refused(ctx, out)
             if not out.ok:
                 return A._abort_pick(ctx, a, out.reason, motion=True)
-            held = out.value("held_mm")
-            if edge_mm and isinstance(held, (int, float)) and abs(held - edge_mm) > ctx.cfg["pick.held_tol_mm"]:
+            held, held_src, problem = A.grasp_evidence(ctx, out)
+            if problem:
+                _ev(ctx, "hold_unconfirmed", target=a["target"], why=problem, strategy=d.get("strategy"))
+                return A.hold_unknown(ctx, out, problem)
+            if edge_mm and abs(held - edge_mm) > ctx.cfg["pick.held_tol_mm"]:
                 r = A.call(ctx, "retreat")
                 if r.status == UNKNOWN:
                     return A.unknown_result(ctx, r)
@@ -447,7 +538,7 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
                 return A.result(ctx, UNKNOWN, "抓到的东西尺寸不对，已收手并锁住搭建；请 B 看夹爪里是什么，然后 resolve。",
                                 next=["status", "resolve"])
             b.d["holding"] = {"target": a["target"], "color": color, "since": store.now_text(),
-                              "held_mm": held, "arm": out.state.get("arm") or d.get("arm"),
+                              "held_mm": held, "held_source": held_src, "arm": out.state.get("arm") or d.get("arm"),
                               "strategy": d.get("strategy"), "tri_xy": d.get("tri_xy")}
             t["status"] = "holding"
             t["source"] = {"tri_xy": d.get("tri_xy"), "detect": d.get("detect"), "seen": d.get("source")}
@@ -459,11 +550,17 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
             b.d["action"] = None
             _ev(ctx, "picked", target=a["target"], held_mm=held, seconds=round(time.time() - float(d.get("t0") or time.time()), 1))
             ctx.save()
-            return A.result(ctx, DONE, f"抓到了 {a['target']}（开度 {held} mm）。下一步：place {a['target']}。")
+            return A.result(ctx, DONE, f"抓到了 {a['target']}（开度 {held:.1f} mm，来自{held_src}）。"
+                                       f"下一步：place {a['target']}。")
         raise RuntimeError(f"未知阶段 {st}")
 
 
 # ---------------- place ----------------
+
+# 官方 place_block --hover-only 实际会走"转运高度 → 目标上方 → 下落"，降到放置高度上方约 gap（默认 4 mm）才停，
+# 中途碰到东西会回退 8 mm。所以 B 的悬停确认发生在下落之后、松爪之前，不是"下探前"。
+HOVER_NOTE = ("会先下落到放置高度上方几毫米停住（官方 hover-only 会执行下落段，可能已经轻触下面的积木），"
+              "再弹窗让你确认位置、决定是否松爪。")
 
 def cmd_place(ctx: FastCtx, tid: str, preapproved: bool = False) -> Dict[str, Any]:
     b = ctx.build
@@ -487,7 +584,7 @@ def cmd_place(ctx: FastCtx, tid: str, preapproved: bool = False) -> Dict[str, An
             dec = _ask(ctx, f"放行：放 {tid}",
                        f"放第 {t['order']} 块：{tid}（{t['color']}，第 {t['layer']} 层）。\n"
                        f"目标：x={w['x_m']:.4f} m，y={w['y_m']:.4f} m，下方顶面 z={t['z_base_m']:.4f} m。\n"
-                       + ("会先悬停在目标上方，再弹窗让你确认位置。" if hover else "会直接放下。"), f"place {tid}")
+                       + (HOVER_NOTE if hover else "会直接放下。"), f"place {tid}")
             if not dec["granted"]:
                 return A.result(ctx, REFUSED, f"B 没有放行放 {tid}（{dec['note']}）。积木还在手里。", approval=dec)
         a = {"kind": "place", "target": tid, "started_at": store.now_text(), "stage": "hover" if hover else "place",
@@ -528,11 +625,30 @@ def cmd_auto(ctx: FastCtx, max_blocks: Optional[int] = None, max_steps: int = 30
         return A.refused(ctx, e)
     flow_step = ctx.flow.flow().get("step")
     need_up = flow_step in (None, "down")
+    # 先看有没有活可干、全布局能不能做完：都不行就不放行、不起栈
+    if not (b.action or b.holding or b.ids_with("placed")):
+        rot = [i for i in b.ids_with("pending") if b.targets[i]["rotate"]]
+        if rot:
+            return A.result(ctx, REFUSED, f"布局里 {'、'.join(rot)} 要转腕放置（place_with_yaw 还没做），自动搭建做不完"
+                                          f"全布局，不开始（也不会起栈）。改布局把这几块的角度改到允许范围内，重新 start。",
+                            code="ROTATION_NOT_SUPPORTED", ids=rot, next=["status"])
+        if not b.next_pickable(ctx.structure, ctx.cfg["pick.max_attempts"]):
+            done = all(t["status"] == "verified" for t in b.targets.values())
+            if done:
+                return A.result(ctx, DONE, "没有要搭的了（全部复检 PASS 或布局是空的），不起栈。", next=["report", "status"])
+            waiting = A.status_view(ctx)["waiting"]
+            why = "；".join(f"{w['id']}：{w['why']}" for w in waiting[:4]) or "看 status 里的 stuck"
+            return A.result(ctx, FAILED, f"没有能抓的积木，不开始（也不会起栈）：{why}", waiting=waiting, next=["status"])
+    g = f.get("grant")
+    if g and need_up:
+        _revoke(ctx, "官方流程已收工（down 或还没 up），重新起栈要重新放行")
+    elif g and g.get("cfg") != ctx.cfg_digest:
+        _revoke(ctx, "参数和放行时不一样")
     if not f.get("grant"):
         dec = _ask(ctx, "放行：自动搭建", _grant_text(ctx, need_up), "auto")
         if not dec["granted"]:
             return A.result(ctx, REFUSED, f"B 没有放行自动搭建（{dec['note']}）。什么都没做。")
-        f["grant"] = {"at": store.now_text(), "by": dec["by"]}
+        f["grant"] = {"at": store.now_text(), "by": dec["by"], "cfg": ctx.cfg_digest, "build": b.d["build_id"]}
         ctx.save()
 
     def run(name: str, fn, *args, **kw) -> Dict[str, Any]:
@@ -588,7 +704,13 @@ def cmd_auto(ctx: FastCtx, max_blocks: Optional[int] = None, max_steps: int = 30
             nxt = b.next_pickable(ctx.structure, ctx.cfg["pick.max_attempts"])
             if not nxt:
                 done = all(t["status"] == "verified" for t in b.targets.values())
-                msg = "全部搭完，复检都 PASS。" if done else "没有能继续放的积木了（看 status 里的 stuck）。"
+                if done:
+                    msg = "全部搭完，复检都 PASS。"
+                else:
+                    view = A.status_view(ctx)
+                    parts = [f"{x['id']}（{x['status']}）" for x in view["stuck"]] + \
+                            [f"{w['id']}：{w['why']}" for w in view["waiting"][:4]]
+                    msg = "没有能继续放的积木了：" + ("；".join(parts) if parts else "看 status")
                 return stop(DONE if done else FAILED, f"自动搭建结束：{msg}", next=["report", "down"] if done else ["status"])
             r = run(f"pick {nxt[0]}", cmd_pick, nxt[0], preapproved=True)
         st = r["status"]

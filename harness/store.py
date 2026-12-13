@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -21,7 +22,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ENV_RUN_DIR = "TEAM_RUN_DIR"
+ENV_ROBOT_LOCK_DIR = "TEAM_ROBOT_LOCK_DIR"
 CURRENT_FILE = "CURRENT"
+INFLIGHT_FILE = "inflight.json"      # fastbuild 记"正在调用官方流程、结果还没记进账本"
+ROBOT_BUSY = "另一个搭建或另一套程序正在用这台机器人"
 STALE_LOCK_S = 1800          # 非 POSIX 系统上，锁超过 30 分钟视为残留
 
 
@@ -175,3 +179,45 @@ class BuildLock:
 
 def pid_alive(pid: int) -> Optional[bool]:
     return _pid_alive(pid)
+
+
+def robot_lock_path(state_path: os.PathLike) -> Path:
+    """同一个官方状态文件（= 同一台机器人的官方流程）对应同一把锁，不管从 harness 还是 fastbuild、哪次搭建进来。"""
+    key = hashlib.sha1(str(Path(state_path).expanduser().resolve()).encode("utf-8")).hexdigest()[:16]
+    env = os.environ.get(ENV_ROBOT_LOCK_DIR)
+    d = Path(env).expanduser() if env else Path.home() / ".team_robot_locks"
+    return d / f"{key}.lock"
+
+
+class RobotLock(BuildLock):
+    """跨搭建、跨入口的互斥：同一时间只有一条会发动作的命令能用这台机器人（只看状态的 status 不拿）。"""
+
+    def __init__(self, state_path: os.PathLike):
+        self.path = robot_lock_path(state_path)
+        self.state_path = str(state_path)
+        self._held = False
+
+    def acquire(self, command: str) -> None:
+        try:
+            super().acquire(command)
+        except StoreError as exc:
+            other = self._read()
+            if not self.path.exists():
+                raise
+            raise StoreError(f"{ROBOT_BUSY}（{other.get('command', '?')}，pid {other.get('pid', '?')}，"
+                             f"开始于 {other.get('at', '?')}；官方状态 {self.state_path}）。等它结束再发动作命令；"
+                             f"status 仍可用。") from exc
+
+    def held_by_other(self) -> Optional[Dict[str, Any]]:
+        """锁被别的活着的进程拿着时返回它的信息。"""
+        if not self.path.exists() or self._stale():
+            return None
+        return self._read() or {"pid": "?"}
+
+
+def lock_held_by_other(build_dir: Path) -> Optional[Dict[str, Any]]:
+    """这次搭建的锁是不是被一个还活着的命令拿着（start 切换 CURRENT 前用）。"""
+    lk = BuildLock(build_dir)
+    if not lk.path.exists() or lk._stale():
+        return None
+    return lk._read() or {"pid": "?"}

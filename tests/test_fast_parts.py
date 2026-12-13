@@ -240,7 +240,9 @@ class FakeOfficial(unittest.TestCase):
         env["PYTHONPATH"] = os.pathsep.join([str(SITEPATCH), str(self.skill)])
         if settle is not None:
             env["FAST_TRI_SETTLE_S"] = settle
-        p = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+        env["PYTHONIOENCODING"] = "utf-8"
+        p = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout.strip(), p.stderr
 

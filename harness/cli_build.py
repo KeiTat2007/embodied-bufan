@@ -31,6 +31,19 @@ STATUS_TEXT = {"pending": "待抓", "holding": "在手里", "placed": "待复检
                "verify_failed": "FAIL", "failed": "失败"}
 
 
+def finite_float(text: str) -> float:
+    """命令行数字：拒绝 nan、inf。"""
+    import argparse
+    import math
+    try:
+        v = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"不是数字：{text!r}") from exc
+    if not math.isfinite(v):
+        raise argparse.ArgumentTypeError(f"要有限的数，不能是 {text!r}")
+    return v
+
+
 def _err(message: str, **extra: Any) -> Tuple[int, Dict[str, Any]]:
     return EXIT_INPUT, {"ok": False, "status": "error", "error": message, **extra}
 
@@ -213,7 +226,7 @@ def register(sub: Any) -> None:
     p.add_argument("--live", action="store_true", help="真机模式（只在主控电脑上）")
     p.add_argument("--config", help="参数文件，默认 config/tuning.yaml")
     p.add_argument("--board", help="底板标定文件（真机），默认 ~/.team_calib/board_frame.json")
-    p.add_argument("--surface-z", type=float, help="底板表面的世界 z（米），覆盖底板标定里的值")
+    p.add_argument("--surface-z", type=finite_float, help="底板表面的世界 z（米），覆盖底板标定里的值")
     p.add_argument("--keep-order", action="store_true", help="不自动重排顺序")
     p.add_argument("--force", action="store_true", help="当前搭建没收尾也丢下它重新开始")
     p.set_defaults(func=cmd_start)

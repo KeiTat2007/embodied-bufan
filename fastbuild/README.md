@@ -38,12 +38,13 @@ python3 -m fastbuild.cli vision <图片> --kind head          # 在一张图上�
 python3 -m fastbuild.cli pb <图片> --color red              # 问一次 PhysBrain，看是否落在同色色块上（不动机器人）
 
 # 模拟（不连真机）
-python3 -m fastbuild.cli start block-lab/block-layout.v3.example.json --sim
+python3 -m fastbuild.cli start block-lab/block-layout.v3.demo.json --sim     # 全部 0°，可全程自动搭
+# block-lab/block-layout.v3.example.json 里 yellow-2 要转 30°：auto 会拒绝（用来演示拒绝）
 python3 -m fastbuild.cli auto
 python3 -m fastbuild.cli report --text
 
 # 真机（主控电脑）
-python3 -m fastbuild.cli start <布局> --live --board <底板测点.json>
+python3 -m fastbuild.cli start <布局> --live --board ~/.team_calib/board_frame.json   # board-fit 的产物，不是测点文件
 python3 -m fastbuild.cli auto --max-blocks 1               # 一次搭一块，每块回报一次
 python3 -m fastbuild.cli status --text
 python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输入时：B 在弹出的图上框或点
@@ -55,7 +56,8 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 |---|---|---|
 | `done` | 搭完了，或者搭够了 `--max-blocks` 块 | 再 `auto` 接着搭；全部搭完就 `report`、`down` |
 | `need_input` | 视觉拿不准：PhysBrain 和颜色分割对不上，或都给不出（`need.why` 写了原因，`need.annotated` 是标注图） | B 运行 `pick <id> --click`，在弹出的图上框出积木或点顶面中心、回车；没有桌面时 B 看图口头给坐标，填 `pick <id> --bbox ...` / `--uv ...`。然后再 `auto`（放行保留） |
-| `failed` | 抓空、tri 不过等，已经自动收手 | 看 `message`；取料区摆得对不对、积木是否被碰歪。然后再 `auto`（会重新弹窗放行） |
+| `failed`（`blocked: false`） | 抓空、tri 不过等，已经自动收手 | 看 `message`；取料区摆得对不对、积木是否被碰歪。然后再 `auto`（会重新弹窗放行） |
+| `failed`（`blocked: true`） | 比如放置时积木掉了，已锁住 | 同 `unknown`：**不要 auto**，`status`，请 B 看现场后 `resolve` |
 | `unknown` | 官方结果不确定，已锁住 | **不要重发**，`status`，请 B 看现场后 `resolve` |
 | `refused` | 规则不允许，或 B 没放行 | 看 `message` |
 
@@ -63,6 +65,7 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 
 ## 现场第一次用（按顺序）
 
+0. **标定和现场数据**：官方标定检查、`doctor`、积木和手指尺寸、底板 `board-fit`，按 [docs/真机运行与标定导入.md](../docs/真机运行与标定导入.md) 做完。
 1. **先让官方流程跑通**：按 `docs/最小验证.md`「上真机：走官方流程」抓放一块。抓放偏了先按 `docs/抓放误差排查与修正.md` 修，fastbuild 解决不了标定问题。
 2. **调颜色阈值**（不动机器人）：
    - 头部图：官方 `detect` 每次都存在 `grasp_runs/sessions/<会话>/dsh_detect/<tag>.jpg`；
@@ -74,7 +77,7 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 4. **试一次点选窗口**：搭建前在主控桌面上确认 `python3 -c "import cv2"` 能用；auto 第一次停下要输入时就用 `pick <id> --click`。
 5. **摆取料区**：同色两块之间**至少隔 10 cm**，最好 15 cm，不要贴着别的积木。配对能分清同色，但隔得越开越稳。
 6. **模拟演练一遍**：`start <布局> --sim` → `auto`，确认 `report` 里 `要输入` 全是 0。
-7. **真机先一块**：`start <布局> --live` → `auto --max-blocks 1`。B 在弹窗里放行；第一块会悬停，B 看位置对不对再确认。搭好后复检。看 `report --text` 和 `~/.team_runs_fast/<编号>/vision/` 下的标注图。
+7. **真机先一块**：`start <布局> --live` → `auto --max-blocks 1`。B 在弹窗里放行；第一块会先下落到放置高度上方几毫米停住（官方 hover-only 实际会执行下落段，可能已轻触），B 看位置对不对再确认松爪——这是**松爪前**的确认，不是下探前。搭好后复检。看 `report --text` 和 `~/.team_runs_fast/<编号>/vision/` 下的标注图。
 8. 顺利再 `auto` 搭剩下的；想更快再考虑 `tri_settle_s`（见下）。
 
 ## 用 DSH 跑（模型只做决策）
@@ -90,6 +93,8 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 改完运行 `check-config`。范围写在 `fastbuild/config.py` 的 SPEC 里，超出范围程序拒绝运行。
 
 - `fast.hover_confirm_first`：前几块悬停确认（默认 1）。
+- `fast.frame_diff_max`：给框用的头部图和官方带框 detect 重拍的帧，框内平均灰度差上限（默认 12）；超过就停下这次识别。
+- `fast.max_head_cands`：头部图同色候选超过几个就直接请 B 框（默认 4）。
 - `fast.stop_on_fail`：真机一失败就停（默认 1）。
 - `fast.max_blocks_per_call`：一次 `auto` 最多搭几块（默认 0 = 搭完）。
 - `fast.tri_settle_s`：`tri` 开头的等待秒数，`null` = 官方的 15 s。设了数字后，fastbuild 调官方脚本时会把 `fastbuild/sitepatch/` 放到 `PYTHONPATH` 最前面，Python 启动时把官方 `refine_target_by_tri` 的 `settle_s` 默认值换掉；**不改官方文件**。改之前必须按 `docs/抓放误差排查与修正.md` 第 5 步，用同一块积木 `tri` 三次，两两相差不超过 5 mm。

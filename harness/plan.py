@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from . import geometry
@@ -19,6 +20,7 @@ from .layout import COLORS, Layout
 from .structure import Structure, StructureParams
 
 # 这些 unknown 不解决就不能上真机
+SURFACE_Z_RANGE = (0.2, 1.5)      # 底板表面的世界 z（米）只做合理性检查：官方桌面默认 0.4425
 BLOCKING_UNKNOWN = ("EDGE_UNKNOWN", "FINGERS_UNKNOWN", "BOARD_MISSING", "REACH_UNKNOWN")
 
 
@@ -56,6 +58,12 @@ def make_plan(layout: Layout, cfg: Config, board: Optional[BoardFrame] = None,
     elif edge_mm is not None:
         edge_m = edge_mm / 1000.0
     z_surface = surface_z if surface_z is not None else (board.surface_z if board is not None else None)
+    if z_surface is not None and not (isinstance(z_surface, (int, float)) and not isinstance(z_surface, bool)
+                                      and math.isfinite(z_surface) and SURFACE_Z_RANGE[0] <= z_surface <= SURFACE_Z_RANGE[1]):
+        issues.append(Issue("error", "SURFACE_Z_BAD",
+                            f"底板表面高度 {z_surface!r} 不是 {SURFACE_Z_RANGE[0]}–{SURFACE_Z_RANGE[1]} m 之间的有限数，"
+                            f"不能用来算放置高度"))
+        z_surface = None
 
     reach_known = edge_m is not None and z_surface is not None
     if n and not reach_known:

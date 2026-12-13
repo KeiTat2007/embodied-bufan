@@ -48,7 +48,9 @@ class Pixels:
         self.pb = pb
         self.projector = projector
         self.sim = sim
-        self.n = 0
+        self.prefix = ""          # 由 flow 设为 "<编号>_a<第几次>"，标注图按它命名
+        # 序号接着目录里已有的图往下编：每条命令都是新进程，不能从 1 重新数（会覆盖上一条命令的图）
+        self.n = len(list(self.out_dir.glob("*.png"))) if self.out_dir.is_dir() else 0
 
     # ---------------- 公共 ----------------
     def _cp(self) -> Dict[str, Dict[str, float]]:
@@ -75,11 +77,32 @@ class Pixels:
         return d
 
     def _save_annot(self, tag: str, rgb, boxes, points) -> Optional[str]:
-        self.n += 1
+        stem = f"{self.prefix}_{tag}" if self.prefix else tag
+        while True:
+            self.n += 1
+            path = self.out_dir / f"{self.n:04d}_{stem}.png"
+            if not path.exists():
+                break
         try:
-            return V.save_image(str(self.out_dir / f"{self.n:03d}_{tag}.png"), V.annotate(rgb, boxes, points))
+            saved = V.save_image(str(path), V.annotate(rgb, boxes, points))
         except Exception:  # noqa: BLE001 - 标注图只是给人看的，存不了不影响流程
             return None
+        return saved if saved and Path(saved).is_file() else None
+
+    # ---------------- PhysBrain 的点落在哪个色块上（运行时和 pb 诊断命令共用）----------------
+    def pb_owner(self, kind: str, pt: Sequence[float], blobs: Sequence[V.Blob], W: int, H: int) -> Optional[int]:
+        """头部图：点离（外扩后的）框不超过 vision.pb_agree_px；腕部图：只看不碰边的色块，点在原框外扩 4 px 内。
+        返回 blobs 里的下标，没有返回 None。"""
+        if kind == "head":
+            pad = self.f["vision.bbox_pad_px"]
+            for i, b in enumerate(blobs):
+                if V.dist_to_bbox(pt, b.padded_bbox(pad, W, H)) <= self.f["vision.pb_agree_px"]:
+                    return i
+            return None
+        for i, b in enumerate(blobs):
+            if not b.touches_border and V.point_in_bbox(pt, b.bbox, 4):
+                return i
+        return None
 
     # ---------------- 头部图：detect 的框 ----------------
     def head_candidates(self, image: str, color: str, prefer: Optional[Sequence[float]] = None
@@ -92,7 +115,7 @@ class Pixels:
         pad = self.f["vision.bbox_pad_px"]
         blobs = self._blobs(rgb, "head", color)
         cands = [{"bbox": b.padded_bbox(pad, Ww, Hh), "top": [round(x, 1) for x in b.top], "area": b.area,
-                  "source": "color"} for b in blobs]
+                  "source": "color", "_i": i} for i, b in enumerate(blobs)]
         if prefer is not None:
             cands.sort(key=lambda c: (0 if V.point_in_bbox(prefer, c["bbox"]) else 1, -c["area"]))
         pb = None
@@ -103,10 +126,10 @@ class Pixels:
             pb = self._ask_pb(image, "head", color)
             if pb and pb["ok"]:
                 pt = pb["point"]
-                hit = [i for i, c in enumerate(cands) if V.dist_to_bbox(pt, c["bbox"]) <= self.f["vision.pb_agree_px"]]
-                if hit:
+                k = self.pb_owner("head", pt, [blobs[c["_i"]] for c in cands], Ww, Hh)
+                if k is not None:
                     # 它认的那块排第一；其他同色色块留着（detect 不过时换下一块、腕部配对也要用）
-                    c = cands.pop(hit[0])
+                    c = cands.pop(k)
                     c["source"] = "color+physbrain"
                     cands.insert(0, c)
                 elif not cands:
@@ -129,6 +152,8 @@ class Pixels:
                     cands = []
             elif pb is not None:
                 pb["no_opinion"] = True
+        for c in cands + dropped:
+            c.pop("_i", None)
         if not cands and not note:
             note = f"头部图里没找到 {color} 积木" + ("" if pb is None else f"；PhysBrain：{pb.get('reason')}")
         shown = cands if cands else (dropped if pb and pb.get("disagree") else [])
@@ -261,7 +286,8 @@ class Pixels:
             if pb and pb["ok"]:
                 pt = pb["point"]
                 near = E is None or math.hypot(pt[0] - ref[0], pt[1] - ref[1]) <= match
-                owner = next((b for b in cands if V.point_in_bbox(pt, b.bbox, 4)), None)
+                k = self.pb_owner("wrist", pt, cands, Ww, Hh)
+                owner = None if k is None else cands[k]
                 if chosen is not None:
                     if owner is chosen:
                         source = "color+physbrain"
@@ -274,8 +300,14 @@ class Pixels:
                         why = (f"PhysBrain 指的点 {[round(x) for x in pt]} 不在任何 {color} 色块上，"
                                f"和颜色分割对不上（可能阈值不对，或它指错了）")
                         chosen = None
-                elif owner is not None and near:
+                elif owner is not None and near and len(cands) == 1:
+                    # 图里只有这一块同色积木、配对只是因为离预估点远才没选：PhysBrain 确认后可以用
                     chosen, source = owner, "physbrain+color"
+                elif owner is not None and len(cands) > 1:
+                    # 几块同色、空间关系定不下来：PhysBrain 只知道"这是红色积木"，不知道哪块是刚才 detect/tri 的
+                    # 那块，不能让它替我们选（它指错了也看不出来），停下等 B 确认
+                    pb["not_identity"] = True
+                    why = (f"{why}；PhysBrain 指了其中一块，但它认不出哪块是刚才那块，同色身份要 B 确认")
                 elif not cands and near and f["pb.accept_alone"]:
                     detail.update(pb=pb)
                     self._save_annot(f"{phase}_{color}", rgb, [], [(pt, (255, 255, 255))])

@@ -71,7 +71,9 @@ class Inflight(FastSimCase):
         self.assertEqual(out.status, "ok", out.reason)
         self.assertTrue(out.value("seen"), "调用期间要能看到 inflight.json")
         self.assertTrue(out.value("pid_ok"), "记的 pid 就是官方子进程")
-        self.assertFalse(ip.exists(), "正常返回后要删掉")
+        self.assertTrue(ip.exists(), "子进程返回后、结果记进账本之前，标记要留着")
+        tf.committed()
+        self.assertFalse(ip.exists(), "记进账本后才删")
 
     def write_inflight(self, pid: int, phase: str = "grasp") -> None:
         store.write_json_atomic(self.bdir() / runtime.INFLIGHT,

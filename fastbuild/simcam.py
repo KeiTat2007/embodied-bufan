@@ -145,6 +145,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             except (ValueError, TypeError, IndexError):
                 ok = False
         rest = [json.dumps(list(simflow.WRIST_CENTER) if ok else [0.0, 0.0]), *rest[1:]]
+    if phase == "grasp" and rest:
+        # 抓取的像素点也按 pre 位渲染的几何核对：落在目标顶面上才真的抓到它；点在同色邻块或空白处，
+        # 就让这次 grasp 空夹（不能让视觉选错的点在模拟里也"抓成功"、被 PASS 掩盖）
+        world = simflow.load_world(wpath)
+        st = _state(wpath)
+        key = (st.get("target") or {}).get("key")
+        blk = next((b for b in world["blocks"] if b["key"] == key), None)
+        meta_p = imgdir / "fast_pre_last.json"
+        on = False
+        if meta_p.is_file() and blk is not None:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            try:
+                uv = json.loads(rest[0])
+                tu, tv = wrist_uv_of(meta, blk["x"], blk["y"])
+                on = math.hypot(float(uv[0]) - tu, float(uv[1]) - tv) <= world["edge_m"] * meta["k"] / 2
+            except (ValueError, TypeError, IndexError):
+                on = False
+        if not on:
+            nth = world["calls"].get("grasp", 0) + 1
+            world.setdefault("faults", []).append({"phase": "grasp", "nth": nth, "effect": "empty",
+                                                   "why": "grasp 像素点不在目标顶面上"})
+            world.setdefault("log", []).append({"event": "grasp_px_off_target", "uv": rest[0], "key": key})
+            simflow.save_world(wpath, world)
     code = simflow.main(["--world", str(wpath), phase, *rest])
     if code != 0:
         return code
@@ -163,6 +186,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if phase == "detect" and len(rest) == 1 and world.get("stack_up"):
         p = _save(imgdir, f"fast_head_{rest[0]}", render_head(world, seed), {"kind": "head", "k": world["camera"]["px_per_m"]})
         print(json.dumps({"image": p, "sim_render": "head"}), flush=True)
+    elif phase == "detect" and len(rest) >= 2 and world.get("fast_head_change_m"):
+        # 模拟"官方带框 detect 重拍了一帧、场景已经变了"：按同一个文件名重新渲染，积木整体挪一下
+        dx, dy = world["fast_head_change_m"]
+        moved = dict(world, blocks=[dict(b, x=b["x"] + dx, y=b["y"] + dy) for b in world["blocks"]])
+        _save(imgdir, f"fast_head_{rest[0]}", render_head(moved, seed), {"kind": "head", "k": world["camera"]["px_per_m"]})
     elif phase in ("demo", "pre") and flow.get("step") == phase and flow.get("ok"):
         cw = (st.get("target") or {}).get("center_world")
         if isinstance(cw, list) and len(cw) >= 2:

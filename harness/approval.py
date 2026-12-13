@@ -130,7 +130,7 @@ class HumanApprover(Approver):
                 args += ["FALSE", o]
             try:
                 r = subprocess.run(args, timeout=self.timeout_s + 15, stdin=subprocess.DEVNULL,
-                                   capture_output=True, text=True)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return Decision(False, "gui", None, f"弹窗失败：{exc}")
             pick = (r.stdout or "").strip()

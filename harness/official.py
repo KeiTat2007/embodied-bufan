@@ -14,7 +14,11 @@
 - refused：被官方闸门或开工检查拒绝，什么都没做。
 - unknown：超时、脚本崩溃、状态文件对不上。**机械臂可能做了一半**。
   这时不杀进程、不重发，由上层锁住搭建，等人核实。
-- 另外，不记录流程的调用（detect 不带框、place_block --hover-only/--dry）成功时也是 ok。
+- 另外，不记录流程的调用（detect 不带框、place_block --hover-only/--dry）成功时也是 ok：
+  - detect 不带框：官方正常取图后返回 ok=false、need=bbox 和图片路径（等人给框），这算 ok；
+    要同时满足退出码 0、明确 need=bbox、图片是这次调用写的非空文件、没有 error。其他 ok=false 仍是 failed。
+  - place_block --hover-only 会动臂：要有明确的成功主结果行（ok=true 且带 steps/base_xy）；
+    主结果行被截断、只剩辅助 JSON 时算 unknown（动了，但不知道停在哪）。
 """
 from __future__ import annotations
 
@@ -98,6 +102,7 @@ class Outcome:
     state: Dict[str, Any] = field(default_factory=dict)   # 调用后的官方状态文件（整个）
     stdout_path: Optional[str] = None
     stderr_path: Optional[str] = None
+    started_at: float = 0.0                        # 启动子进程前的墙钟时间（time.time()），判断文件是不是这次写的
 
     @property
     def ok(self) -> bool:
@@ -200,6 +205,21 @@ def _tail(path: Path, n: int = 2000) -> str:
     return data[-n:].decode("utf-8", errors="replace")
 
 
+def fresh_file(path: Any, since: float, slack_s: float = 2.0) -> bool:
+    """path 是这次调用（since 之后）写出的非空文件。"""
+    if not isinstance(path, str) or not path:
+        return False
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return st.st_size > 0 and st.st_mtime >= since - slack_s
+
+
+# place_block 主结果行里一定有的键（辅助行只有 offset_source、next_allowed 等）
+_PLACE_MAIN_KEYS = ("steps", "base_xy")
+
+
 def _reason_from(msgs: List[Dict[str, Any]], record: Optional[Dict[str, Any]]) -> Optional[str]:
     if record and record.get("reason"):
         return str(record["reason"])
@@ -254,6 +274,16 @@ class OfficialFlow:
     def flow(self) -> Dict[str, Any]:
         return _flow(self.state())
 
+    # ---------- 调用前后的钩子（子类用来记"正在调用"的标记）----------
+    def _before_start(self, phase: str, argv: Sequence[str]) -> None:
+        """启动子进程之前（还没有 pid）。"""
+
+    def _after_start(self, proc: subprocess.Popen) -> None:
+        """子进程已经启动（有 pid）。"""
+
+    def _start_failed(self) -> None:
+        """子进程没能启动（什么都没发生）。"""
+
     # ---------- 调用 ----------
     def _next_call_paths(self, phase: str) -> Tuple[Path, Path]:
         self.call_dir.mkdir(parents=True, exist_ok=True)
@@ -269,17 +299,21 @@ class OfficialFlow:
         flow0 = _flow(st0)
         out_path, err_path = self._next_call_paths(phase)
         argv = [*self.argv_prefix, phase, *args]
+        wall0 = time.time()
         t0 = time.monotonic()
         popen_kw: Dict[str, Any] = {}
         if os.name == "posix":
             popen_kw["start_new_session"] = True     # 我们被打断时不连带打断官方进程
+        self._before_start(phase, argv)
         with open(out_path, "wb") as out, open(err_path, "wb") as err:
             try:
                 proc = subprocess.Popen(argv, stdout=out, stderr=err, stdin=subprocess.DEVNULL,
                                         env=self.env, **popen_kw)
             except OSError as exc:
+                self._start_failed()
                 raise OfficialError(f"启动不了官方流程 {argv[0]}：{exc}") from exc
             self.last_proc = proc
+            self._after_start(proc)
             try:
                 rc: Optional[int] = proc.wait(timeout=timeout_s)
                 timed_out = False
@@ -293,17 +327,18 @@ class OfficialFlow:
         changed = (mtime1 != mtime0) or (json.dumps(flow1, sort_keys=True, default=str)
                                           != json.dumps(flow0, sort_keys=True, default=str))
         status, reason, record = self._classify(phase, recording, motion, rc, timed_out, changed, flow1, msgs, dur,
-                                                timeout_s, err_path)
+                                                timeout_s, err_path, args=args, broken=broken, started_at=wall0)
         return Outcome(phase=phase, args=args, status=status, reason=reason, exit_code=rc, timed_out=timed_out,
                        pid=proc.pid, duration_s=dur, messages=msgs, broken_lines=broken,
                        stderr_tail=_tail(err_path), record=record,
                        next_allowed=list(flow1.get("next_allowed") or []), state=st1,
-                       stdout_path=str(out_path), stderr_path=str(err_path))
+                       stdout_path=str(out_path), stderr_path=str(err_path), started_at=wall0)
 
     @staticmethod
     def _classify(phase: str, recording: bool, motion: bool, rc: Optional[int], timed_out: bool, changed: bool,
                   flow1: Dict[str, Any], msgs: List[Dict[str, Any]], dur: float, timeout_s: float,
-                  err_path: Path) -> Tuple[str, str, Optional[Dict[str, Any]]]:
+                  err_path: Path, args: Sequence[str] = (), broken: int = 0, started_at: float = 0.0
+                  ) -> Tuple[str, str, Optional[Dict[str, Any]]]:
         if timed_out:
             return ("unknown",
                     f"{phase} 超过 {timeout_s:g} 秒还没结束。没有杀进程，也不会重发；机械臂可能停在半路，"
@@ -339,6 +374,28 @@ class OfficialFlow:
             if motion:
                 return "unknown", f"{phase} 出错退出（退出码 {rc}），可能动了一半；见 {err_path}", None
             return "failed", f"{phase} 出错退出（退出码 {rc}）；见 {err_path}", None
+        if phase == "detect":
+            # 不带框的 detect：官方正常取图后返回 ok=false + need=bbox + image（等给框）
+            need = [m for m in msgs if m.get("need") == "bbox"]
+            errs = [m for m in msgs if m.get("error") or m.get("reason")]
+            if need:
+                img = need[-1].get("image")
+                if broken:
+                    return "failed", f"detect 取图的输出有 {broken} 行坏了，不能确认图是否有效；见 {err_path}", None
+                if errs:
+                    return "failed", f"detect 取图报错：{_reason_from(errs, None)}", None
+                if not fresh_file(img, started_at):
+                    return "failed", f"detect 说要框，但图片 {img!r} 不存在、是空的或不是这次拍的", None
+                return "ok", "detect 取图完成，等给框（官方返回 need=bbox）", None
+        if motion:
+            # 会动臂又不记录流程（place_block --hover-only）：要有明确的成功主结果行
+            main = [m for m in msgs if m.get("ok") is not None and any(k in m for k in _PLACE_MAIN_KEYS)]
+            if broken or not main:
+                return ("unknown", f"{phase} 的主结果行{'被截断' if broken else '没有'}，机械臂动了但不知道停在哪；"
+                                   f"见 {err_path}", None)
+            if main[-1].get("ok") is not True:
+                return "failed", f"{phase} 没成功：{_reason_from(main, None) or '见输出'}", None
+            return "ok", f"{phase} 完成（这一步官方不记录流程）", None
         oks = [m["ok"] for m in msgs if isinstance(m.get("ok"), bool)]
         if oks and oks[-1] is False:
             return "failed", f"{phase} 没成功：{_reason_from(msgs, None) or '见输出'}", None

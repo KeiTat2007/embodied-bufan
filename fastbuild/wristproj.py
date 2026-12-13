@@ -88,7 +88,9 @@ def run_projector(skill_dir: Optional[Path], arm: str, points: Sequence[Sequence
             env.setdefault("LITE_GRASP_PKG", str(skill_dir))
         argv = ["bash", "-c", script + 'exec "$@"', "fastbuild-wristproj", *argv]
     try:
-        p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=timeout_s)
+        env["PYTHONIOENCODING"] = "utf-8"          # 子进程写、父进程读都用 UTF-8（Windows 默认 GBK 会解坏中文）
+        p = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout_s)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "reason": f"投影程序没跑完：{exc}"}
     for line in reversed(p.stdout.splitlines()):

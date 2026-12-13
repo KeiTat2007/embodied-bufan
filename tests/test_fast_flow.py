@@ -46,14 +46,19 @@ class FastSimCase(unittest.TestCase):
         return runtime.start_build(str(lp), "sim", scenario=None if sp is None else str(sp), root=self.root)
 
     def run_fn(self, fn, *args, approver: Optional[Approver] = None, fast: Optional[Dict[str, Any]] = None, **kw):
-        ctx = runtime.open_ctx("test", approver=approver, root=self.root)
+        name = {flow.cmd_auto: "auto", flow.cmd_pick: "pick", flow.cmd_place: "place"}.get(fn, getattr(fn, "__name__", "x"))
+        name = name[4:] if name.startswith("cmd_") else name
+        ctx = runtime.open_ctx(name, approver=approver, root=self.root)
         if fast:
             ctx.fcfg = ctx.fcfg.with_overrides(fast)
             ctx.pixels.f = ctx.fcfg
         try:
-            return fn(ctx, *args, **kw)
-        finally:
-            ctx.session.close()
+            r = fn(ctx, *args, **kw)
+        except BaseException:
+            ctx.session.close()          # 像被打断一样：不做正常收尾
+            raise
+        runtime.finish_ctx(ctx, keep_grant=FCLI.keep_grant(name, r))
+        return r
 
     def build(self) -> Dict[str, Any]:
         bid = store.current_build_id(self.root)

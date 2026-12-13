@@ -1,6 +1,12 @@
 """测试用的小工具。"""
 from __future__ import annotations
 
+import os as _os
+import tempfile as _tempfile
+
+# 机器人锁默认在 ~/.team_robot_locks：测试一律放到临时目录，不碰真机用的锁
+_os.environ.setdefault("TEAM_ROBOT_LOCK_DIR", _tempfile.mkdtemp(prefix="team_robot_locks_test_"))
+
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 
 from harness.config import load_config

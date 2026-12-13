@@ -35,12 +35,24 @@ from .config import load_fast
 from .physbrain import PhysBrain
 
 EXIT_BY_STATUS = HB.EXIT_BY_STATUS
+finite_float = HB.finite_float
 EXIT_INPUT = HB.EXIT_INPUT
 ENV_ERRORS = HB.ENV_ERRORS
 
 
 def _err(message: str, **extra: Any) -> Tuple[int, Dict[str, Any]]:
     return EXIT_INPUT, {"ok": False, "status": "error", "error": message, **extra}
+
+
+# 放行保留的情形只有：同一搭建、同一参数下的正常分块（auto 自己管）、等待补点后的续抓或续放、
+# 复检 PASS、看取料区。其他命令（收工、收手放弃、解锁、重置、手动 up）以及任何失败、被拒、结果未知，一律收回。
+KEEP_GRANT_ON = {"pick": ("done", "need_input"), "place": ("done",), "verify": ("done",), "observe": ("done", "failed"),
+                 "auto": ("done", "need_input")}
+
+
+def keep_grant(command: str, r: Dict[str, Any]) -> bool:
+    name = command.split()[0]
+    return r.get("status") in KEEP_GRANT_ON.get(name, ()) and not r.get("blocked")
 
 
 def _with_ctx(command: str, fn: Callable[[runtime.FastCtx], Dict[str, Any]], args: argparse.Namespace
@@ -52,9 +64,13 @@ def _with_ctx(command: str, fn: Callable[[runtime.FastCtx], Dict[str, Any]], arg
     try:
         r = fn(ctx)
     except OfficialError as exc:
+        runtime.finish_ctx(ctx, keep_grant=False, why=f"{command} 调不了官方流程")
         return _err(f"调不了官方流程：{exc}")
-    finally:
+    except BaseException:
+        # 异常或被打断：不清"正在运行"和调用标记，下次打开时会收回放行、必要时锁住
         ctx.session.close()
+        raise
+    runtime.finish_ctx(ctx, keep_grant=keep_grant(command, r), why=f"{command} 结果 {r.get('status')}")
     return EXIT_BY_STATUS.get(r["status"], 1), r
 
 
@@ -68,7 +84,7 @@ def cmd_start(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
         load_fast(args.fast_config)
         bdir, plan = runtime.start_build(args.layout, mode, scenario=(args.sim or None), config_path=args.config,
                                          board_path=args.board, surface_z=args.surface_z,
-                                         keep_order=args.keep_order, force=args.force)
+                                         keep_order=args.keep_order, force=args.force, fast_path=args.fast_config)
     except LayoutFormatError as exc:
         return 1, {"ok": False, "status": "refused", "message": "布局文件格式不对",
                    "issues": [i.to_dict() for i in exc.issues]}
@@ -80,11 +96,12 @@ def cmd_start(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     except ENV_ERRORS as exc:
         return _err(str(exc))
     rot = plan["summary"]["rotate_ids"]
-    note = f"注意：{'、'.join(rot)} 要转腕，place_with_yaw 做好之前不会抓它们。" if rot else ""
+    note = (f"注意：{'、'.join(rot)} 要转腕，place_with_yaw 还没做：auto 会拒绝这个布局（不会只搭一部分），"
+            f"要自动搭请把这几块的角度改到允许范围内再 start。" if rot else "")
     return 0, {"ok": True, "status": "done", "message": f"开始了新的搭建（fastbuild，{mode}），编号 {bdir.name}。{note}",
                "build_dir": str(bdir), "mode": mode, "order": plan["order"]["ids"], "needs": plan["layout"]["needs"],
                "rotate_ids": rot, "warnings": [i for i in plan["issues"] if i["severity"] == "warn"],
-               "next": ["auto"]}
+               "next": ["status"] if rot else ["auto"]}
 
 
 def cmd_status(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
@@ -94,13 +111,21 @@ def cmd_status(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
         return _err(str(exc))
     try:
         view = A.status_view(ctx)
+        inflight = runtime.inflight_info(ctx.session.build_dir)
         view.update(ok=True, status="done", another_command_running=not locked,
                     recent_events=recent_events(ctx.session.build_dir, args.events),
-                    fast=ctx.build.d.get("fast"), inflight=runtime.inflight_info(ctx.session.build_dir))
-        nxt = A.suggest_next(ctx)
-        if not ctx.build.blocked and not view["complete"]:
-            nxt = ["auto"] + nxt
-        view["next"] = nxt
+                    fast=ctx.build.d.get("fast"), inflight=inflight)
+        if ctx.build.blocked or (inflight is not None and locked):
+            # 锁住了，或有一次官方调用的结果没记进账本（且没有命令正在跑）：只走核实流程
+            view["blocked"] = ctx.build.blocked or {"reason": "有一次官方调用的结果还没记进账本（inflight），"
+                                                                "下一条命令打开搭建时会锁住，等 B 核实"}
+            view["next"] = ["status", "resolve"]
+            view["message"] = ("搭建要先核实：" + str(view["blocked"].get("reason")))
+        else:
+            nxt = A.suggest_next(ctx)
+            if not view["complete"] and A.suggest_next(ctx) != ["status"]:
+                nxt = ["auto"] + nxt
+            view["next"] = nxt
     finally:
         ctx.session.close()
     return 0, view
@@ -193,11 +218,12 @@ def cmd_pb(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     boxes = [(b.padded_bbox(pad, Ww, Hh), V.MARK_RGB[args.color]) for b in blobs]
     on, dist_top = None, None
     if loc.ok:
-        for i, b in enumerate(blobs):
-            if V.dist_to_bbox(loc.point, b.padded_bbox(pad, Ww, Hh)) <= f["vision.pb_agree_px"]:
-                on = i
-                dist_top = round(math.hypot(loc.point[0] - b.top[0], loc.point[1] - b.top[1]), 1)
-                break
+        # 和运行时同一条规则（头部图：外扩框 + pb_agree_px；腕部图：不碰边的色块、原框外扩 4 px）
+        from .pixels import Pixels
+        on = Pixels(f, Path(args.image).parent).pb_owner(args.kind, loc.point, blobs, Ww, Hh)
+        if on is not None:
+            b = blobs[on]
+            dist_top = round(math.hypot(loc.point[0] - b.top[0], loc.point[1] - b.top[1]), 1)
     dest = args.out or str(Path(args.image).with_name(Path(args.image).stem + "_pb.png"))
     saved = V.save_image(dest, V.annotate(rgb, boxes, [(loc.point, (255, 255, 255))] if loc.ok else []))
     if not loc.ok:
@@ -244,7 +270,8 @@ def cmd_doctor(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     if pb is None:
         add("PhysBrain", None, "没设 PB_URL：只用颜色分割（pb_mode 不起作用）")
     else:
-        add("PhysBrain", pb.healthz() or None, "healthz 正常" if pb.healthz() else "healthz 不通（场馆网络？）")
+        healthy = pb.healthz()          # 只采样一次，结论和说明一致
+        add("PhysBrain", healthy or None, "healthz 正常" if healthy else "healthz 不通（场馆网络？）")
     try:
         import importlib.util
         ok = importlib.util.find_spec("lite_grasp_agent") is not None
@@ -286,7 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sim", nargs="?", const="", default=None, metavar="场景.json")
     p.add_argument("--live", action="store_true")
     p.add_argument("--board")
-    p.add_argument("--surface-z", type=float)
+    p.add_argument("--surface-z", type=finite_float)
     p.add_argument("--keep-order", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_start)
@@ -357,7 +384,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     code, payload = args.func(args)
     if getattr(args, "text", False) and "error" not in payload:
         if args.command == "status":
-            print(HB.render_status_text(payload))
+            text = HB.render_status_text(payload)
+            inf = payload.get("inflight")
+            if inf:
+                text = (f"!! 有官方调用的结果没记进账本：{inf.get('phase')}（pid {inf.get('pid')}，"
+                        f"{ {True: '还在运行', False: '已结束', None: '不知道是否在运行'}[inf.get('alive')] }，"
+                        f"开始于 {inf.get('at')}）。只能 status / resolve，不要 auto。\n") + text
+            print(text)
         elif args.command == "report":
             print(timing.render(payload))
         else:

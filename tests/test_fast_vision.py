@@ -178,7 +178,8 @@ class WristPairing(unittest.TestCase):
         self.assertTrue(pk.ok)
         self.assertEqual(pk.source, "physbrain")
 
-    def test_physbrain_breaks_tie(self):
+    def test_physbrain_cannot_break_same_color_tie(self):
+        # 两块同色、没有投影：PhysBrain 指哪块都不能替我们定"哪块是刚才那块"，要停下等 B（审计 P0-6）
         blocks = [("a", "green", 0.0, -0.30, 0), ("b", "green", 0.08, -0.30, 0)]
         w, img, meta = self._scene(blocks, (0.04, -0.30))
         if V.backend()["read"].startswith("numpy"):
@@ -186,9 +187,9 @@ class WristPairing(unittest.TestCase):
         png = V.save_image(str(self.tmp / "demo.png"), V.load_image(img))
         tu, tv = self._uv(meta, 0.0, -0.30)
         pk = Pixels(self.f, self.tmp / "v", pb=FakePB((tu + 2, tv - 1))).wrist_point(png, "green", None, "tri")
-        self.assertTrue(pk.ok, pk.why)
-        self.assertEqual(pk.source, "physbrain+color")
-        self.assertLess(math.hypot(pk.value[0] - tu, pk.value[1] - tv), 3.0)
+        self.assertFalse(pk.ok)
+        self.assertIn("同色身份要 B 确认", pk.why)
+        self.assertTrue(pk.detail["pb"]["not_identity"])
 
 
 class HeadCandidates(unittest.TestCase):

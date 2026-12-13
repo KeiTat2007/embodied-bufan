@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -74,6 +75,12 @@ def result(ctx: Optional[Ctx], status: str, message: str, **kw: Any) -> Dict[str
     if ctx is not None:
         out.setdefault("next", suggest_next(ctx))
         out["calls"] = list(ctx.calls)
+        blk = ctx.build.blocked
+        out["blocked"] = bool(blk)
+        if blk:
+            # 锁住时只许 status / resolve：不管 status 是 failed 还是 unknown，都不能再 auto 或重发
+            out["blocked_reason"] = blk.get("reason")
+            out["next"] = ["status", "resolve"]
     return out
 
 
@@ -87,7 +94,11 @@ def call(ctx: Ctx, phase: str, *args: Any) -> Outcome:
     out = ctx.flow.run(phase, [str(a) for a in args], timeout)
     brief = out.to_dict(brief=True)
     ctx.calls.append(brief)
-    ctx.session.event("official", **brief)
+    a = ctx.build.action
+    h = ctx.build.holding
+    tid = (a or {}).get("target") or (h or {}).get("target")
+    ctx.session.event("official", **brief, target=tid, stage=(a or {}).get("stage"),
+                      attempt=(ctx.build.targets.get(tid) or {}).get("attempts") if tid else None)
     if out.status == UNKNOWN:
         block(ctx, out.reason, call_brief=brief, pid=out.pid if out.timed_out else None)
     return out
@@ -139,6 +150,63 @@ def parse_pixels(text: Optional[str], kind: str) -> Optional[List[float]]:
 
 def _fmt_px(v: Sequence[float]) -> str:
     return json.dumps([int(round(x)) for x in v])
+
+
+def finite(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def xy_ok(cw: Any) -> bool:
+    return isinstance(cw, list) and len(cw) >= 2 and finite(cw[0]) and finite(cw[1])
+
+
+def grasp_evidence(ctx: Ctx, out: Outcome):
+    """抓取成功后，这一轮的合爪开度：返回 (开度 mm 或 None, 来源, 问题 或 None)。
+
+    侧抓官方记 held_mm（流程记录和输出）；顶抓官方不记 held_mm，开度在工作区 last_grasp.json 的
+    grip_hold.opening_now_mm（抬升后）或 close.opening_mm（合爪时）。last_grasp.json 要是这次调用写的。
+    一个有效开度都没有、或几个来源对不上，就是"抓取后无法确认持物"。不用固定值补。"""
+    found: List[Any] = []
+    rec = out.record or {}
+    if finite(rec.get("held_mm")):
+        found.append(("官方流程记录 held_mm", float(rec["held_mm"])))
+    else:
+        for m in reversed(out.messages):
+            if "held_mm" in m:
+                if finite(m["held_mm"]):
+                    found.append(("官方输出 held_mm", float(m["held_mm"])))
+                break
+    from .official import fresh_file
+    import os as _os
+    cands = [Path(ctx.flow.state_path).parent / "last_grasp.json"]
+    if _os.environ.get("LITE_WS"):
+        cands.append(Path(_os.environ["LITE_WS"]).expanduser() / "last_grasp.json")
+    for p in cands:
+        if not fresh_file(str(p), out.started_at):
+            continue
+        try:
+            lg = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            break
+        if not isinstance(lg, dict):
+            break
+        gh = lg.get("grip_hold") if isinstance(lg.get("grip_hold"), dict) else {}
+        cl = lg.get("close") if isinstance(lg.get("close"), dict) else {}
+        if finite(lg.get("held_mm")):
+            found.append(("last_grasp.json held_mm", float(lg["held_mm"])))
+        elif finite(gh.get("opening_now_mm")):
+            found.append(("last_grasp.json grip_hold.opening_now_mm（顶抓抬升后）", float(gh["opening_now_mm"])))
+        elif finite(cl.get("opening_mm")):
+            found.append(("last_grasp.json close.opening_mm（顶抓合爪时）", float(cl["opening_mm"])))
+        break
+    if not found:
+        return None, "", "官方没给出这一轮有效的合爪开度（held_mm、grip_hold、close.opening_mm 都没有或不是有限数）"
+    vals = [v for _, v in found]
+    tol = float(ctx.cfg["pick.held_tol_mm"])
+    if max(vals) - min(vals) > tol:
+        desc = "；".join(f"{k} {v:.1f} mm" for k, v in found)
+        return None, "", f"几个来源的开度对不上（{desc}）"
+    return found[0][1], found[0][0], None
 
 
 # ---------------- 模拟器的真值 ----------------
@@ -349,6 +417,13 @@ def _need(ctx: Ctx, a: Dict[str, Any], kind: str, image: Optional[str], hint: st
                   stage=a["stage"], next=[f"pick {tid} {arg}", "retreat"])
 
 
+def hold_unknown(ctx: Ctx, out: Outcome, problem: str) -> Dict[str, Any]:
+    """官方说抓到了，但确认不了手里有没有、拿的是什么：按结果未知锁住，不再动臂（不 retreat）。"""
+    block(ctx, f"抓取后无法确认持物：{problem}", call_brief=out.to_dict(brief=True))
+    return result(ctx, UNKNOWN, f"官方说抓到了，但{problem}。按结果未知处理：没有记成抓到，机械臂停在原处，搭建已锁住；"
+                                f"请 B 看夹爪里是什么，取下放回取料区后 resolve。", next=["status", "resolve"])
+
+
 def _abort_pick(ctx: Ctx, a: Dict[str, Any], why: str, motion: bool) -> Dict[str, Any]:
     """抓取做不下去：先收手（官方规定 ok=false 后只能 retreat/down），再清掉这次动作。"""
     b = ctx.build
@@ -424,6 +499,11 @@ def _run_pick(ctx: Ctx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, A
                 return _abort_pick(ctx, a, out.reason, motion=False)
             tgt = out.state.get("target") or {}
             h = tgt.get("height_m")
+            if edge_mm and not finite(h):
+                return _abort_pick(ctx, a, f"官方 detect 没给出有效的物体高度（{h!r}），核对不了边长，不抓", motion=False)
+            if ctx.frame is not None and not xy_ok(tgt.get("center_world")):
+                return _abort_pick(ctx, a, f"官方 detect 没给出有效的位置（{tgt.get('center_world')!r}），"
+                                           f"判断不了是不是底板上的积木，不抓", motion=False)
             if edge_mm and isinstance(h, (int, float)):
                 tol = ctx.cfg["pick.height_tol_pct"] / 100.0
                 if abs(h * 1000 - edge_mm) > tol * edge_mm:
@@ -483,6 +563,9 @@ def _run_pick(ctx: Ctx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, A
                 return _abort_pick(ctx, a, out.reason, motion=True)
             tgt = out.state.get("target") or {}
             cw = tgt.get("center_world")
+            if ctx.frame is not None and not xy_ok(cw):
+                return _abort_pick(ctx, a, f"tri 过了但官方没给出有效的位置（{cw!r}），判断不了是不是底板上的积木，不抓",
+                                   motion=True)
             if ctx.frame is not None and isinstance(cw, list) and len(cw) >= 2:
                 bd = board_distance_m(ctx.frame, float(cw[0]), float(cw[1]))
                 if bd < ctx.cfg["supply.board_margin_fine_mm"] / 1000.0:
@@ -517,8 +600,10 @@ def _run_pick(ctx: Ctx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, A
                 return official_refused(ctx, out)
             if not out.ok:
                 return _abort_pick(ctx, a, out.reason, motion=True)
-            held = out.value("held_mm")
-            if edge_mm and isinstance(held, (int, float)) and abs(held - edge_mm) > ctx.cfg["pick.held_tol_mm"]:
+            held, held_src, problem = grasp_evidence(ctx, out)
+            if problem:
+                return hold_unknown(ctx, out, problem)
+            if edge_mm and abs(held - edge_mm) > ctx.cfg["pick.held_tol_mm"]:
                 r = call(ctx, "retreat")
                 if r.status == UNKNOWN:
                     return unknown_result(ctx, r)
@@ -528,7 +613,7 @@ def _run_pick(ctx: Ctx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, A
                 return result(ctx, UNKNOWN, "抓到的东西尺寸不对，已收手并锁住搭建；请 B 看夹爪里是什么，然后 resolve。",
                               next=["status", "resolve"])
             b.d["holding"] = {"target": a["target"], "color": t["color"], "since": store.now_text(),
-                              "held_mm": held, "arm": d.get("arm"), "tri_xy": d.get("tri_xy")}
+                              "held_mm": held, "held_source": held_src, "arm": d.get("arm"), "tri_xy": d.get("tri_xy")}
             t["status"] = "holding"
             t["source"] = {"tri_xy": d.get("tri_xy"), "detect": d.get("detect"), "seen": d.get("source")}
             src = d.get("source") or {}
@@ -563,7 +648,8 @@ def cmd_place(ctx: Ctx, tid: str) -> Dict[str, Any]:
         text = (f"放第 {t['order']} 块：{tid}（{t['color']}，第 {t['layer']} 层"
                 + (f"，压在 {short_list(t['supports'])} 上" if t["supports"] else "，放在底板上") + "）。\n"
                 f"目标：x={w['x_m']:.4f} m，y={w['y_m']:.4f} m，下方顶面 z={t['z_base_m']:.4f} m。\n"
-                + ("会先悬停在目标上方，再弹窗让你确认位置。" if ctx.cfg["placement.hover_confirm"] else "会直接放下。"))
+                + ("会先下落到放置高度上方几毫米停住（官方 hover-only 会执行下落段），再弹窗让你确认位置、决定是否松爪。"
+                   if ctx.cfg["placement.hover_confirm"] else "会直接放下。"))
         dec = ctx.approver.ask(f"放行：放 {tid}", text)
         ctx.session.event("approval", what=f"place {tid}", **dec.to_dict())
         if not dec.granted:
@@ -610,10 +696,18 @@ def _run_place(ctx: Ctx, a: Dict[str, Any]) -> Dict[str, Any]:
                 return official_refused(ctx, out)
             if not out.ok:
                 return _retreat_keep_holding(ctx, a, f"悬停到 {tid} 上方没成功：{out.reason}", FAILED)
+            steps = next((m.get("steps") for m in reversed(out.messages) if isinstance(m.get("steps"), list)), None) or []
+            touched = [st_.get("label") for st_ in steps if isinstance(st_, dict) and st_.get("contact")]
+            ctx.session.event("hover_done", target=tid, contact=touched, steps=[st_.get("label") for st_ in steps
+                                                                                if isinstance(st_, dict)])
+            t_wait = time.monotonic()
             dec = ctx.approver.ask(f"确认放下 {tid}",
-                                   f"机械臂已悬停在 {tid} 的目标上方。从侧面和上方看一眼：位置对吗？"
-                                   "点「放行」就竖直放下。")
-            ctx.session.event("approval", what=f"place {tid} 悬停确认", **dec.to_dict())
+                                   f"机械臂已经执行了下落段，停在 {tid} 放置高度上方几毫米处（还没松爪）。"
+                                   + (f"下落时检测到接触（{'、'.join(map(str, touched))}），已回退约 8 mm。" if touched else "")
+                                   + "这一步确认的是「松爪前的位置」，不是「下探前」。从侧面和上方看一眼：位置对吗？"
+                                   "点「放行」就按 --gap 放下、松爪。")
+            ctx.session.event("approval", what=f"place {tid} 悬停确认", wait_s=round(time.monotonic() - t_wait, 2),
+                              **dec.to_dict())
             if not dec.granted:
                 # 不收手：悬停不改官方流程状态，官方仍认手里这块，之后还能 place；
                 # 而官方 retreat 之后就不认了，只能 down。
@@ -729,8 +823,9 @@ def cmd_retreat(ctx: Ctx) -> Dict[str, Any]:
     if b.holding:
         msg += (f"注意：官方收手后不再认手里给 {b.holding['target']} 的积木，接下来 down（B 确认后卸力），"
                 f"B 把积木放回取料区，再重新 pick。")
+    if a or b.holding:
         ctx.session.event("action_abandoned", action=a)
-        ctx.save()
+    ctx.save()          # 放弃的动作一定要落盘：否则重开后还停在原阶段，会提示补旧图的坐标
     return result(ctx, DONE, msg)
 
 

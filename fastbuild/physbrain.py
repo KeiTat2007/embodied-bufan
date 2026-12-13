@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import time
 import urllib.error
@@ -23,6 +24,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 ENV_URL, ENV_TOKEN = "PB_URL", "PB_TOKEN"
+MAX_TRIES = 5          # 一次 locate 最多问几次（含第一次）
+MIN_RETRY_S = 0.5      # 服务忙时两次请求的最短间隔
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 局域网直连，不走代理
 
 
@@ -126,8 +129,12 @@ class PhysBrain:
             b64 = base64.b64encode(Path(image_path).read_bytes()).decode()
         except OSError as exc:
             return Located(False, None, f"读不了图片：{exc}", 0.0)
-        waited = 0.0
+        # 总预算：一次请求的超时 + 服务忙时最多等多久，用单调时钟算截止时间；次数也有上限。
+        # 服务反复回 retry_after_s=0（或负数、NaN）时按最短间隔算，不会无限快速重试。
+        deadline = t0 + self.timeout_s + self.busy_wait_max_s
+        tries = 0
         while True:
+            tries += 1
             try:
                 self.init()
                 data = self._call("pb_locate", {"target": target, "image_base64": b64})
@@ -135,13 +142,22 @@ class PhysBrain:
                 return Located(False, None, str(exc), time.monotonic() - t0)
             if data.get("ok") and isinstance(data.get("point_pixels"), dict):
                 p = data["point_pixels"]
-                return Located(True, [float(p["x"]), float(p["y"])], "ok", time.monotonic() - t0, data)
+                try:
+                    pt = [float(p["x"]), float(p["y"])]
+                except (KeyError, TypeError, ValueError):
+                    return Located(False, None, "point_pixels 格式不对", time.monotonic() - t0, data)
+                if not all(math.isfinite(v) and v >= 0 for v in pt):
+                    return Located(False, None, f"point_pixels 不是有效像素 {pt}", time.monotonic() - t0, data)
+                return Located(True, pt, "ok", time.monotonic() - t0, data)
             ra = data.get("retry_after_s")
-            if isinstance(ra, (int, float)) and waited + float(ra) <= self.busy_wait_max_s:
-                time.sleep(float(ra))
-                waited += float(ra)
-                continue
-            return Located(False, None, str(data.get("reason") or "没定位到"), time.monotonic() - t0, data)
+            if isinstance(ra, (int, float)) and not isinstance(ra, bool) and tries < MAX_TRIES:
+                wait = float(ra) if math.isfinite(float(ra)) else self.busy_wait_max_s + 1
+                wait = max(MIN_RETRY_S, wait)
+                if time.monotonic() + wait <= deadline:
+                    time.sleep(wait)
+                    continue
+            return Located(False, None, str(data.get("reason") or "没定位到")
+                           + ("（服务忙，超出等待预算）" if ra is not None else ""), time.monotonic() - t0, data)
 
     def healthz(self) -> bool:
         u = urllib.parse.urlsplit(self.url)

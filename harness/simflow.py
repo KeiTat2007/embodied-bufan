@@ -300,7 +300,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not world["stack_up"]:
                 j({"ok": False, "error": "相机没起来：先 up"})
                 return done()
-            j({"ok": True, "image": str(img), "tag": tag, "size": list(IMAGE_SIZE), "sim": True})
+            # 和官方 detect_target_dsh 一样：正常取图后返回 ok=false + need=bbox + image，等给框
+            j({"ok": False, "source": "dsh", "need": "bbox", "image": str(img), "tag": tag,
+               "frame_shape": [IMAGE_SIZE[1], IMAGE_SIZE[0], 3], "sim": True,
+               "hint": "请看这张冻结帧给出 bbox=[x0,y0,x1,y1]，带着同一个 tag 再调一次"})
             return done()
         bbox = json.loads(rest[1])
         if not world["stack_up"]:
