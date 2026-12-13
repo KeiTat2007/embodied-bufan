@@ -89,9 +89,10 @@ def refused(ctx: Ctx, err: RuleError) -> Dict[str, Any]:
     return result(ctx, REFUSED, str(err), code=err.code, detail=err.detail)
 
 
-def call(ctx: Ctx, phase: str, *args: Any) -> Outcome:
+def call(ctx: Ctx, phase: str, *args: Any, flow: Optional[OfficialFlow] = None) -> Outcome:
+    """调官方流程的一步。flow 不给就用 ctx.flow；fastbuild 的转腕放置传自己的入口（同一个状态文件和闸门）。"""
     timeout = float(ctx.cfg[TIMEOUT_KEY[phase]])
-    out = ctx.flow.run(phase, [str(a) for a in args], timeout)
+    out = (flow or ctx.flow).run(phase, [str(a) for a in args], timeout)
     brief = out.to_dict(brief=True)
     ctx.calls.append(brief)
     a = ctx.build.action
@@ -682,14 +683,16 @@ def _retreat_keep_holding(ctx: Ctx, a: Dict[str, Any], why: str, status: str) ->
                   next=["down"])
 
 
-def _run_place(ctx: Ctx, a: Dict[str, Any]) -> Dict[str, Any]:
+def _run_place(ctx: Ctx, a: Dict[str, Any], extra: Sequence[str] = (), flow: Optional[OfficialFlow] = None,
+               hover_note: str = "") -> Dict[str, Any]:
+    """extra/flow/hover_note 给 fastbuild 的转腕放置用：多带的参数（--yaw 等）、换用的入口、悬停弹窗多说的话。"""
     b = ctx.build
     tid = a["target"]
     t = b.target(tid)
     while True:
         st = a["stage"]
         if st == "hover":
-            out = call(ctx, "place_block", *_place_args(t), "--hover-only")
+            out = call(ctx, "place_block", *_place_args(t), "--hover-only", *extra, flow=flow)
             if out.status == UNKNOWN:
                 return unknown_result(ctx, out)
             if out.status == REFUSED:
@@ -704,6 +707,7 @@ def _run_place(ctx: Ctx, a: Dict[str, Any]) -> Dict[str, Any]:
             dec = ctx.approver.ask(f"确认放下 {tid}",
                                    f"机械臂已经执行了下落段，停在 {tid} 放置高度上方几毫米处（还没松爪）。"
                                    + (f"下落时检测到接触（{'、'.join(map(str, touched))}），已回退约 8 mm。" if touched else "")
+                                   + hover_note
                                    + "这一步确认的是「松爪前的位置」，不是「下探前」。从侧面和上方看一眼：位置对吗？"
                                    "点「放行」就按 --gap 放下、松爪。")
             ctx.session.event("approval", what=f"place {tid} 悬停确认", wait_s=round(time.monotonic() - t_wait, 2),
@@ -723,7 +727,7 @@ def _run_place(ctx: Ctx, a: Dict[str, Any]) -> Dict[str, Any]:
             continue
         if st == "place":
             gap_m = ctx.cfg["placement.gap_mm"] / 1000.0
-            out = call(ctx, "place_block", *_place_args(t), "--gap", f"{gap_m:.4f}")
+            out = call(ctx, "place_block", *_place_args(t), "--gap", f"{gap_m:.4f}", *extra, flow=flow)
             if out.status == UNKNOWN:
                 return unknown_result(ctx, out)
             if out.status == REFUSED:
@@ -740,6 +744,8 @@ def _run_place(ctx: Ctx, a: Dict[str, Any]) -> Dict[str, Any]:
             t["status"] = "placed"
             t["placed"] = {"at": store.now_text(), "offset_m": out.value("offset_m"),
                            "z_base": out.value("z_base"), "lifted_tip": out.value("lifted_tip")}
+            if out.value("yaw") is not None:
+                t["placed"]["yaw"] = out.value("yaw")
             b.d["holding"] = None
             b.d["action"] = None
             ctx.session.event("placed", target=tid)

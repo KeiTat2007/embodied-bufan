@@ -19,7 +19,7 @@ import json
 import shutil
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from harness import actions as A
 from harness import store
@@ -562,6 +562,41 @@ def _run_pick(ctx: FastCtx, a: Dict[str, Any], given: Dict[str, Any]) -> Dict[st
 HOVER_NOTE = ("会先下落到放置高度上方几毫米停住（官方 hover-only 会执行下落段，可能已经轻触下面的积木），"
               "再弹窗让你确认位置、决定是否松爪。")
 
+def yaw_args(ctx: FastCtx, t: Dict[str, Any]) -> Tuple[Optional[List[str]], Optional[str]]:
+    """这块要不要转腕放置。返回 (给 yawplace 的参数, None)；不转返回 (None, None)；要转却转不了返回 (None, 原因)。
+
+    yaw.mode 1：只有布局要转角的块（t["rotate"]）转；2：每块都按目标角度转（转不了的不要求转角的块照常放）。"""
+    mode = int(ctx.fcfg["yaw.mode"])
+    if mode == 0:
+        return None, ("fastbuild.yaml 的 yaw.mode 是 0（不用转腕放置）" if t["rotate"] else None)
+    if mode == 1 and not t["rotate"]:
+        return None, None
+    problem = None
+    w = t.get("world") or {}
+    yaw = w.get("yaw_deg")
+    edge_mm = ctx.cfg["block.edge_mm"]
+    if ctx.yaw_flow is None:
+        problem = ctx.yaw_problem or "转腕放置用不了"
+    elif not A.finite(yaw):
+        problem = "没有目标在世界坐标里的角度（底板没标定？）"
+    elif edge_mm is None and not ctx.sim:
+        problem = "缺积木边长 block.edge_mm（转腕高度要用它）"
+    if problem:
+        return None, (problem if t["rotate"] else None)
+    f = ctx.fcfg
+    return ["--yaw", f"{float(yaw):.3f}", "--edge", f"{(edge_mm or 40.0) / 1000.0:.4f}",
+            "--max-rot", f"{f['yaw.max_rot_deg']:g}", "--step", f"{f['yaw.step_deg']:g}",
+            "--skip", f"{f['yaw.skip_deg']:g}", "--rot-clear", f"{f['yaw.rot_clear_mm'] / 1000.0:.4f}",
+            "--ori-tol", f"{f['yaw.ori_tol_deg']:g}", "--yaw-tol", f"{f['yaw.tol_deg']:g}"], None
+
+
+def _yaw_text(t: Dict[str, Any], yargs: Optional[List[str]]) -> str:
+    if not yargs:
+        return ""
+    return (f"放之前会在目标上方原地转腕，把积木转到 {t['yaw_deg']:g}°（网页角度；世界坐标 {yargs[1]}°），"
+            f"实际转多少按夹爪开口轴算、按 90° 对称取最少的。")
+
+
 def cmd_place(ctx: FastCtx, tid: str, preapproved: bool = False) -> Dict[str, Any]:
     b = ctx.build
     try:
@@ -569,6 +604,11 @@ def cmd_place(ctx: FastCtx, tid: str, preapproved: bool = False) -> Dict[str, An
     except RuleError as e:
         return A.refused(ctx, e)
     t = b.target(tid)
+    yargs, yproblem = yaw_args(ctx, t)
+    if yproblem:
+        return A.result(ctx, REFUSED, f"{tid} 要转 {t['yaw_equiv_deg']:g}°，但转腕放置用不了：{yproblem}。"
+                                      f"积木还在手里；不放了就 down（B 确认后卸力），B 把积木放回取料区。",
+                        code="ROTATION_NOT_SUPPORTED", next=["down", "status"])
     a = b.action
     if not a:
         allowed = ctx.flow.flow().get("next_allowed") or []
@@ -584,20 +624,43 @@ def cmd_place(ctx: FastCtx, tid: str, preapproved: bool = False) -> Dict[str, An
             dec = _ask(ctx, f"放行：放 {tid}",
                        f"放第 {t['order']} 块：{tid}（{t['color']}，第 {t['layer']} 层）。\n"
                        f"目标：x={w['x_m']:.4f} m，y={w['y_m']:.4f} m，下方顶面 z={t['z_base_m']:.4f} m。\n"
+                       + _yaw_text(t, yargs)
                        + (HOVER_NOTE if hover else "会直接放下。"), f"place {tid}")
             if not dec["granted"]:
                 return A.result(ctx, REFUSED, f"B 没有放行放 {tid}（{dec['note']}）。积木还在手里。", approval=dec)
         a = {"kind": "place", "target": tid, "started_at": store.now_text(), "stage": "hover" if hover else "place",
              "data": {"approval": dec}}
         b.d["action"] = a
-        _ev(ctx, "place_start", target=tid, hover=hover)
+        _ev(ctx, "place_start", target=tid, hover=hover, yaw=None if not yargs else float(yargs[1]))
         ctx.save()
-    r = A._run_place(ctx, a)
+    if yargs:
+        r = A._run_place(ctx, a, extra=yargs, flow=ctx.yaw_flow,
+                         hover_note=f"（已经转腕到目标角度 {t['yaw_deg']:g}°，看角度对不对。）")
+        miss = ctx.yaw_flow.last_unreachable if ctx.yaw_flow is not None else None
+        if r["status"] == REFUSED and miss is not None:
+            return _yaw_unreachable(ctx, tid, miss)
+    else:
+        r = A._run_place(ctx, a)
     if r["status"] == DONE:
         f = _fast(ctx)
         f["placed_count"] = int(f.get("placed_count", 0)) + 1
         ctx.save()
     return r
+
+
+def _yaw_unreachable(ctx: FastCtx, tid: str, miss: Dict[str, Any]) -> Dict[str, Any]:
+    """转腕放置算出来做不到：一步没动、官方没记录，积木还在手里，官方仍认它。"""
+    b = ctx.build
+    b.d["action"] = None
+    y = miss.get("yaw") or {}
+    turn = y.get("suggest_supply_turn_deg")
+    _ev(ctx, "yaw_unreachable", target=tid, reason=miss.get("reason"), yaw=y)
+    ctx.save()
+    hint = (f"B 放回时先把它在取料区转大约 {turn:g}°（俯视，从世界 +x 转向 +y 为正，即机器人坐标的逆时针），"
+            f"这样抓起来后基本不用再转。" if A.finite(turn) else "")
+    return A.result(ctx, REFUSED, f"{tid} 的转腕放置做不到，机械臂一步没动，积木还在手里：{miss.get('reason')}。"
+                                  f"处理：down（B 确认后卸力，积木会掉下），B 把积木放回取料区，再 pick {tid}。{hint}",
+                    code="YAW_UNREACHABLE", yaw=y, next=["down", "status"])
 
 
 # ---------------- auto ----------------
@@ -610,6 +673,8 @@ def _grant_text(ctx: FastCtx, need_up: bool) -> str:
             + ("会先 up（拉起控制栈、相机和运动服务，机械臂上电）。\n" if need_up else "")
             + "放行后机械臂会连续自动抓放，框和像素点由视觉自动给，不再逐个弹窗。\n"
             + (f"前 {k} 块放之前会悬停，等你确认位置；" if k else "")
+            + ("要转角度的块放之前会在目标上方原地转腕；" if any(
+                yaw_args(ctx, b.targets[i])[0] for i in pend) else "")
             + "每块放好后请复检（PASS/FAIL）。\n出现失败、结果未知或视觉拿不准时会停下。周围清空了吗？")
 
 
@@ -628,10 +693,13 @@ def cmd_auto(ctx: FastCtx, max_blocks: Optional[int] = None, max_steps: int = 30
     # 先看有没有活可干、全布局能不能做完：都不行就不放行、不起栈
     if not (b.action or b.holding or b.ids_with("placed")):
         rot = [i for i in b.ids_with("pending") if b.targets[i]["rotate"]]
-        if rot:
-            return A.result(ctx, REFUSED, f"布局里 {'、'.join(rot)} 要转腕放置（place_with_yaw 还没做），自动搭建做不完"
-                                          f"全布局，不开始（也不会起栈）。改布局把这几块的角度改到允许范围内，重新 start。",
-                            code="ROTATION_NOT_SUPPORTED", ids=rot, next=["status"])
+        bad = [i for i in rot if yaw_args(ctx, b.targets[i])[1]]
+        if bad:
+            why = yaw_args(ctx, b.targets[bad[0]])[1]
+            return A.result(ctx, REFUSED, f"布局里 {'、'.join(bad)} 要转腕放置，但转腕放置用不了（{why}），自动搭建做不完"
+                                          f"全布局，不开始（也不会起栈）。把 yaw.mode 设为 1 或 2，或者改布局把这几块的角度"
+                                          f"改到允许范围内，重新 start。",
+                            code="ROTATION_NOT_SUPPORTED", ids=bad, next=["status"])
         if not b.next_pickable(ctx.structure, ctx.cfg["pick.max_attempts"]):
             done = all(t["status"] == "verified" for t in b.targets.values())
             if done:
@@ -662,7 +730,7 @@ def cmd_auto(ctx: FastCtx, max_blocks: Optional[int] = None, max_steps: int = 30
             _revoke(ctx, msg)
         extra: Dict[str, Any] = {}
         if r is not None:
-            for k in ("need", "stage"):
+            for k in ("need", "stage", "code", "yaw"):
                 if k in r:
                     extra[k] = r[k]
             if "next" in r:

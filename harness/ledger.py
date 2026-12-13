@@ -68,6 +68,12 @@ class Build:
         return self.d.get("holding")
 
     @property
+    def allow_rotate(self) -> bool:
+        """这次搭建的入口能不能转腕放置。harness 不能（一直是 False）；fastbuild 打开搭建时按 yaw.mode 写进
+        build.json 的 yaw_place 字段（它有 place_with_yaw，见 fastbuild/yawplace.py）。"""
+        return bool(self.d.get("yaw_place"))
+
+    @property
     def action(self) -> Optional[Dict[str, Any]]:
         return self.d.get("action")
 
@@ -117,8 +123,8 @@ class Build:
         if t["attempts"] >= max_attempts:
             raise RuleError(f"{tid} 已经抓了 {t['attempts']} 次（上限 {max_attempts}），不再自动重试，交给人处理。",
                             "TOO_MANY_ATTEMPTS")
-        if t["rotate"]:
-            raise RuleError(f"{tid} 要转 {t['yaw_equiv_deg']:g}°，转腕放置（place_with_yaw）还没做，抓起来也放不了，"
+        if t["rotate"] and not self.allow_rotate:
+            raise RuleError(f"{tid} 要转 {t['yaw_equiv_deg']:g}°，这个入口不能转腕放置（harness 没有 place_with_yaw，用 fastbuild），抓起来也放不了，"
                             f"所以不抓。可以改布局把角度改到 ±{t['yaw_ignore_deg']:g}° 以内。", "ROTATION_NOT_SUPPORTED")
         unverified = self.ids_with("placed")
         if unverified:
@@ -145,8 +151,8 @@ class Build:
             raise RuleError(f"手里拿的是给 {h['target']} 的积木，不是 {tid}。", "HOLDING_OTHER")
         if t["world"] is None or t["z_base_m"] is None:
             raise RuleError(f"{tid} 没有世界坐标或下方顶面高度（底板没标定或缺桌面高度），不能放。", "NO_WORLD")
-        if t["rotate"]:
-            raise RuleError(f"{tid} 要转 {t['yaw_equiv_deg']:g}°，转腕放置（place_with_yaw）还没做，不能放。"
+        if t["rotate"] and not self.allow_rotate:
+            raise RuleError(f"{tid} 要转 {t['yaw_equiv_deg']:g}°，这个入口不能转腕放置（harness 没有 place_with_yaw，用 fastbuild），不能放。"
                             f"可以改布局把角度改到 ±{t['yaw_ignore_deg']:g}° 以内。", "ROTATION_NOT_SUPPORTED")
         bad = [s for s in t["supports"] if self.targets[s]["status"] != "verified"]
         if bad:

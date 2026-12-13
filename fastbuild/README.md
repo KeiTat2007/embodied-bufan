@@ -24,8 +24,9 @@
 | 命令被中途杀掉 | — | 调官方时把子进程 pid 记在 `inflight.json`；fastbuild 被打断（比如 DSH 命令超时）后，下一条命令发现它还在，就锁住搭建，等官方进程结束、B 看过后 `resolve`。`status` 里的 `inflight` 能看到 |
 | tri 开头等 15 s | 官方固定 | 可选改短（`tri_settle_s`，默认不改；改之前要做重复性验收） |
 | 耗时 | 看官方 `flow_trace.jsonl` 自己算 | `report` 直接出每块、每步的时间 |
+| 放置角度 | 要转角的块不抓（官方 place_block 不能指定角度） | 转腕放置（`yawplace.py`）：到目标上方原地转腕再下落，见下面「转腕放置」 |
 
-规则和 harness 一样，一条没少：结果未知就锁住、支撑块没复检 PASS 不能抓、有放好没复检的不能抓、要转角度的不抓、离底板太近的不抓、高度和合爪开度要和边长对上、失败自动收手、官方收手后不认手里的积木。
+规则和 harness 一样，一条没少：结果未知就锁住、支撑块没复检 PASS 不能抓、有放好没复检的不能抓、要转角度又不能转腕放置（`yaw.mode: 0`）的不抓、离底板太近的不抓、高度和合爪开度要和边长对上、失败自动收手、官方收手后不认手里的积木。
 
 ## 命令
 
@@ -39,7 +40,7 @@ python3 -m fastbuild.cli pb <图片> --color red              # 问一次 PhysBr
 
 # 模拟（不连真机）
 python3 -m fastbuild.cli start block-lab/block-layout.v3.demo.json --sim     # 全部 0°，可全程自动搭
-# block-lab/block-layout.v3.example.json 里 yellow-2 要转 30°：auto 会拒绝（用来演示拒绝）
+# block-lab/block-layout.v3.example.json 里 yellow-2 要转 30°：放之前转腕（yaw.mode: 0 时 auto 拒绝）
 python3 -m fastbuild.cli auto
 python3 -m fastbuild.cli report --text
 
@@ -105,6 +106,35 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 - `fast.allow_side`：官方 tri 后选了侧抓时，1 = 照常抓（默认），0 = 收手不抓。官方在同侧臂侧抓余量 ≥0.15 时直接选侧抓、不再试顶抓，40 mm 积木可能常走侧抓；侧抓脚本要的也是顶面上的点，所以照常自动给点。真机上侧抓放置常偏或碰到邻块时改成 0。
 - `fast.projector`、`fast.detect_others`：同色配对用的投影和"先 detect 其他同色积木"。关掉以后，腕部图里只有一块同色积木才会自动选。
 - `vision.*`：颜色阈值、面积范围、配对容差等，每项的意思见注释。
+- `yaw.*`：转腕放置，见下一节。
+
+## 转腕放置（`yawplace.py`）
+
+官方 `place_block` 全程保持抓取时的夹爪姿态，放下的角度约等于积木在取料区时的角度。要转角的块由我们自己转，**不改官方文件**：
+
+1. 手里积木的角度 = 夹爪开口轴的水平方向（官方让开口轴严格水平，夹紧后积木两面贴住手指）。
+2. 要转的角度 Δ = 目标角度 − 手里角度，按 90° 对称取 (−45°, 45°]；逆解不行再试 Δ±90°（不超过 `yaw.max_rot_deg`）。
+3. 竖直升到转腕高度 → 同高平移到目标上方 → **原地分小步转腕**（每步 ≤ `yaw.step_deg`，转动中心是指尖点）
+   → 竖直下落（官方的分段直线和接触判断）→ 松爪 → 竖直抬高 → 同高后撤 → 回观察位（后三步照抄官方）。
+   转腕高度保证积木底面高出"下方顶面 + 一个边长 + `yaw.rot_clear_mm`"，转的时候扫不到同一层旁边的积木。
+4. **动之前**把整条路的逆解都算一遍（位置 ≤ 15 mm、姿态 ≤ `yaw.ori_tol_deg`、每小步关节不突跳）。
+   都不行就一步不动，返回 `refused`、`code: YAW_UNREACHABLE`，积木还在手里，官方状态没变；
+   消息里会建议 B 在取料区先把这块转多少度，`down` 放回后重新抓。
+5. 转完按关节角实测开口轴方向，和目标差超过 `yaw.tol_deg` 就停下、不松爪（这时官方记录失败，按 `failed`/`blocked` 处理）。
+6. Δ ≤ `yaw.skip_deg` 时不转，直接调官方 `place_on_block`，和官方 `place_block` 完全一样。
+
+它和官方 `place_block` 用同一个状态文件和闸门（把官方 `grab_flow.py` 当库导入），命令行也一样，只多了 `--yaw` 等。
+真机上 fastbuild 通过 `fastbuild/run_yawplace.sh` 调它（和 `run_grab_flow.sh` 一样准备 ROS、工作区、preflight、绑核）。
+悬停确认（前 `hover_confirm_first` 块）时已经转好角度，B 看位置也看角度；之后的正式放置按开口轴算出不用再转，交给官方。
+
+`yaw.mode`：0 = 不用（要转角的布局 `auto` 直接拒绝）；1 = 只给布局要转角的块用（默认）；2 = 每块都转到目标角度
+（顺带纠正取料区摆歪和底板转角；真机先用 1 验证）。harness 没有转腕放置，仍然拒绝要转角的块。
+
+只算不动（手里拿着积木时）：
+
+```bash
+bash fastbuild/run_yawplace.sh place_block '{"x":0.05,"y":-0.40}' 0.4825 --yaw 30 --edge 0.040 --dry
+```
 
 ## 各文件
 
@@ -120,6 +150,8 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 | `sitepatch/sitecustomize.py` | 可选的 tri 等待时间补丁（只有设了 `tri_settle_s` 才生效） |
 | `timing.py` | 耗时报表；harness 的搭建也能看：`report <编号> --root ~/.team_runs` |
 | `clicker.py` | `pick <id> --click` 的点选窗口（OpenCV）：B 拖框或点一下、回车确认、Esc 取消 |
+| `yawplace.py` | 转腕放置：在官方环境里跑，复用官方 `grab_flow` 的状态和闸门、`pipeline` 的运动学和下落、松爪、收手 |
+| `run_yawplace.sh` | 真机调 `yawplace.py` 的入口（环境准备照 `run_grab_flow.sh`） |
 | `cli.py` | 命令行 |
 
 ## 还没验证的
@@ -130,3 +162,7 @@ python3 -m fastbuild.cli pick <id> --click                 # auto 停下要输�
 - 点选窗口（`clicker.py`）只用假点选测过流程，没在主控桌面上真弹过。
 - tri 后换臂和侧抓只在模拟器里注入过（`sim_world.json` 的 `fast_replan`）；侧抓放置的效果没在真机上看过。
 - `tri_settle_s` 补丁只对假模块测过。
+- 转腕放置（`yawplace.py`）只在假运动学、假 pipeline 和模拟器上测过，**没在真机上跑过，也没用真实 URDF 算过逆解**。
+  要现场确认：夹紧后积木朝向是否真的等于开口轴（不等时会转错角度）；指尖点和积木中心在水平方向是否重合
+  （不重合时转腕会把偏差转一个角度，放偏）；腕部关节能转多大角度；`run_yawplace.sh` 的环境准备和官方
+  `run_grab_flow.sh` 是否一致（官方版本更新后要对一遍）。

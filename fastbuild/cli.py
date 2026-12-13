@@ -96,12 +96,20 @@ def cmd_start(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     except ENV_ERRORS as exc:
         return _err(str(exc))
     rot = plan["summary"]["rotate_ids"]
-    note = (f"注意：{'、'.join(rot)} 要转腕，place_with_yaw 还没做：auto 会拒绝这个布局（不会只搭一部分），"
-            f"要自动搭请把这几块的角度改到允许范围内再 start。" if rot else "")
+    yaw_ok = bool(store.read_json(bdir / "build.json").get("yaw_place"))
+    if rot and yaw_ok:
+        note = (f"{'、'.join(rot)} 要转角度：放之前会在目标上方原地转腕（fastbuild/yawplace.py），"
+                f"转不过去时一步不动、停下请 B 处理。")
+    elif rot:
+        note = (f"注意：{'、'.join(rot)} 要转腕，但转腕放置用不了（fastbuild.yaml 的 yaw.mode 是 0，"
+                f"或找不到官方 lite-grasp）：auto 会拒绝这个布局（不会只搭一部分）。")
+    else:
+        note = ""
+    rot_blocked = bool(rot) and not yaw_ok
     return 0, {"ok": True, "status": "done", "message": f"开始了新的搭建（fastbuild，{mode}），编号 {bdir.name}。{note}",
                "build_dir": str(bdir), "mode": mode, "order": plan["order"]["ids"], "needs": plan["layout"]["needs"],
                "rotate_ids": rot, "warnings": [i for i in plan["issues"] if i["severity"] == "warn"],
-               "next": ["status"] if rot else ["auto"]}
+               "next": ["status"] if rot_blocked else ["auto"]}
 
 
 def cmd_status(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:

@@ -490,9 +490,10 @@ class Flow(FastSimCase):
             runtime.finish_ctx(ctx)
 
     def test_rotation_layout_refused_before_grant_and_up(self):
+        # 转腕放置关掉（yaw.mode 0）时：要转角的布局在放行和起栈之前就拒绝。默认会转腕，见 test_fast_yaw
         self.start([("green-1", 0, 0, 1, 30, [])])
         ap = ScriptedApprover([True])
-        r = self.run_fn(flow.cmd_auto, approver=ap)
+        r = self.run_fn(flow.cmd_auto, approver=ap, fast={"yaw.mode": 0})
         self.assertEqual(r["status"], "refused")
         self.assertEqual(r["code"], "ROTATION_NOT_SUPPORTED")
         self.assertEqual(ap.asked, [])

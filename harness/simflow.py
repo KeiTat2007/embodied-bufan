@@ -22,6 +22,11 @@
 - hang        进程卡住（先 sleep，什么都没做）；可加 "hang_s"
 - hang_after  动作做完、状态写好以后进程卡住
 - crash       动作做了但没记录就崩溃退出（退出码 1）
+
+转腕放置（fastbuild.yawplace 的模拟）：place_block 带 `--yaw <世界角度>` 时，按手里积木现在的角度算 Δ
+（(-45°, 45°] 的等价角，再试 ±90°，超过 `--max-rot` 的不试），放下的角度 = 原角度 + Δ + 噪声。
+世界里的 `yaw_reach_deg`（默认 180）模拟腕部能转的最大角度：候选都超过它时，一步不动、不记录，
+打印 no_motion / yaw_unreachable，退出码 8（和真脚本一样）。
 """
 from __future__ import annotations
 
@@ -42,6 +47,7 @@ IMAGE_SIZE = (1280, 720)
 WRIST_CENTER = (640.0, 360.0)
 WRIST_TOL_PX = 120.0
 GATE_EXIT = 7
+NO_MOTION_EXIT = 8        # 转腕放置算出来做不到：没动、没记录
 OVERLAP_EPS_M2 = 1e-6      # 俯视重叠面积超过 1 mm² 算压着
 
 # ---- 流程闸门（和官方 flow_gate.py 的转移表一致）----
@@ -204,6 +210,39 @@ class Flow:
 
 
 # ---------------- 故障 ----------------
+
+def _opt(rest: Sequence[str], flag: str, default: float) -> float:
+    if flag in rest:
+        i = list(rest).index(flag)
+        if i + 1 < len(rest):
+            return float(rest[i + 1])
+    return default
+
+
+def sim_yaw_plan(world: Dict[str, Any], b: Dict[str, Any], rest: Sequence[str]) -> Dict[str, Any]:
+    """转腕放置的模拟规划：手里积木角度 = 它在世界里的角度（模拟里抓取不改角度）。"""
+    target = _opt(rest, "--yaw", 0.0)
+    max_rot = _opt(rest, "--max-rot", 100.0)
+    skip = _opt(rest, "--skip", 2.0)
+    reach = float(world.get("yaw_reach_deg", 180.0))
+    held = float(b.get("yaw", 0.0))
+    d0 = geometry.yaw_equivalent(target - held)
+    info: Dict[str, Any] = {"target_yaw_deg": round(target, 2), "held_yaw_deg": round(held, 2),
+                            "delta0_deg": round(d0, 2)}
+    if abs(d0) <= skip:
+        info.update(ok=True, rotate_deg=0.0, delegated=True)
+        return info
+    cands = sorted({round(d0 + 90.0 * k, 6) for k in (0, -1, 1, -2, 2) if abs(d0 + 90.0 * k) <= max_rot + 1e-9},
+                   key=lambda c: (abs(c), c))
+    info["candidates_deg"] = cands
+    ok = [c for c in cands if abs(c) <= reach + 1e-9]
+    if not ok:
+        info.update(ok=False, reason=f"模拟：要转 {d0:.1f}°，腕部最多转 {reach:g}°，没有可用的候选",
+                    suggest_supply_turn_deg=round(d0, 1))
+        return info
+    info.update(ok=True, rotate_deg=ok[0])
+    return info
+
 
 def take_fault(world: Dict[str, Any], phase: str) -> Optional[Dict[str, Any]]:
     n = world["calls"].get(phase, 0) + 1
@@ -434,18 +473,35 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             j({"ok": False, "reason": "手里没东西（开度 0.4 mm）", "next_allowed": flow.next_allowed()})
             return done()
         x, y = float(xy["x"]), float(xy["y"])
+        b = blocks[held]
+        yaw_info: Optional[Dict[str, Any]] = None
+        if "--yaw" in rest:
+            yaw_info = sim_yaw_plan(world, b, rest)
+            if not yaw_info["ok"]:
+                if dry:
+                    j({"ok": False, "dry": True, "reason": yaw_info["reason"], "yaw": yaw_info})
+                    j({"next_allowed": flow.next_allowed()})
+                    return done()
+                j({"ok": False, "no_motion": True, "yaw_unreachable": True, "reason": yaw_info["reason"],
+                   "base_xy": [x, y], "z_base": z_base, "yaw": yaw_info})
+                j({"next_allowed": flow.next_allowed()})
+                save_world(wpath, world)
+                return NO_MOTION_EXIT
         if dry or hover_only:
+            steps = [{"label": "set_transit_z"}, {"label": "move_above"}] + \
+                ([{"label": "rotate", "deg": yaw_info["rotate_deg"]}] if yaw_info else []) + [{"label": "lower"}]
             j({"ok": True, "hover_only": hover_only, "dry": dry, "base_xy": [x, y], "z_base": z_base,
-               "lifted_tip": [x, y, z_base + e * 0.55 + 0.05]})
+               "steps": steps, "lifted_tip": [x, y, z_base + e * 0.55 + 0.05],
+               **({"yaw": yaw_info} if yaw_info else {})})
             j({"next_allowed": flow.next_allowed()})
             return done()
-        b = blocks[held]
         n = world["place_noise_mm"] / 1000.0
         dx, dy = rng.gauss(0, n), rng.gauss(0, n)
         if eff == "drop":
             dx, dy = dx + 0.02, dy - 0.015
         b["x"], b["y"] = round(x + dx, 5), round(y + dy, 5)
-        b["yaw"] = round(b.get("yaw", 0.0) + rng.gauss(0, world["place_yaw_noise_deg"]), 3)
+        turn = yaw_info["rotate_deg"] if yaw_info else 0.0
+        b["yaw"] = round(b.get("yaw", 0.0) + turn + rng.gauss(0, world["place_yaw_noise_deg"]), 3)
         b["z"] = round(top_under(world, b["x"], b["y"], b["yaw"], exclude=b["key"]), 5)
         world["held"] = None
         world["log"].append({"at": now(), "event": "placed", "key": b["key"], "z_base_cmd": z_base,
@@ -455,11 +511,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("Traceback (most recent call last):\n  模拟崩溃（已松爪）", file=sys.stderr)
             return 1
         ok = eff not in ("drop", "fail")
+        extra = {"yaw": yaw_info} if yaw_info else {}
         flow.record("place_block", ok, reason=None if ok else "松爪时积木滑落", base_xy=xy, z_base=z_base,
                     offset_m=round(e * 0.55, 4), held_before_mm=round(e * 1000 - 0.6, 2),
-                    held_after_mm=78.0)
+                    held_after_mm=78.0, **extra)
         j({"ok": ok, "reason": None if ok else "松爪时积木滑落", "base_xy": [x, y], "z_base": z_base,
-           "offset_m": round(e * 0.55, 4), "lifted_tip": [x, y, z_base + e * 1.55 + 0.03]})
+           "offset_m": round(e * 0.55, 4), "steps": [{"label": "lower"}],
+           "lifted_tip": [x, y, z_base + e * 1.55 + 0.03], **extra})
         j({"next_allowed": flow.next_allowed()})
         return done()
 

@@ -32,8 +32,9 @@ python3 -m fastbuild.cli report --text                                # 耗时
 `start` 会把这时生效的参数（`config/tuning.yaml`、`config/fastbuild.yaml`）存成快照，之后每条命令都按快照走，
 不传参数文件也不会回到默认值。`start` 时用了专门的参数文件，之后不用再传。
 
-布局里有要转角的积木（`start` 返回 `rotate_ids` 不为空）时，`auto` 会直接拒绝（不起栈、不搭一部分）：
-请用户改布局角度后重新 `start`。
+布局里有要转角的积木（`start` 返回 `rotate_ids` 不为空）时，放这几块之前会在目标上方原地转腕（`fastbuild/yawplace.py`），
+不用你做什么。只有 `config/fastbuild.yaml` 的 `yaw.mode` 是 0（或找不到官方 lite-grasp）时，`auto` 才会直接拒绝
+（`code: ROTATION_NOT_SUPPORTED`，不起栈、不搭一部分）：把原因告诉用户，不要自己改参数文件。
 
 **一块要几分钟，命令不要设短超时。** `auto` 和 `pick` 要等机械臂做完（每块估计 2–3 分钟，`pick --click` 还要等 B 点）。
 如果你的执行工具有超时，设成至少 15 分钟，或者不设。命令被中途杀掉时，官方动作不会跟着停，
@@ -56,6 +57,9 @@ python3 -m fastbuild.cli report --text                                # 耗时
   然后可以再 `auto`（放行已收回，会重新弹窗）。
 - `failed` 且 `blocked` 为 `true`（比如放置时积木掉了）：按下面 `unknown` 处理。
 - `unknown`，或 `refused` 且原因是"搭建被锁住"，或 `status` 里有 `inflight`：**不要重发任何动作命令**。运行 `status --text`，把情况告诉用户，请 B 到现场看实际情况后运行 `python3 -m fastbuild.cli resolve`（B 在弹窗里选）。
+- `refused` 且 `code` 是 `YAW_UNREACHABLE`：要转的角度机械臂转不过去，**一步没动**，积木还在手里。把 `message` 告诉用户
+  （里面有建议 B 在取料区先把这块转多少度），用户同意后运行 `down`（B 在弹窗里确认，积木会随卸力掉下），
+  B 把积木放回取料区、按建议转好，再 `auto`。不要 `retreat`，也不要改布局角度绕过去。
 - `refused`：规则不允许或 B 没放行。把 `message` 原样告诉用户，不要换个命令绕过去。
 
 ## 放行什么时候要重新给

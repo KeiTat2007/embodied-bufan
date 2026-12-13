@@ -48,6 +48,8 @@ class FastCtx(Ctx):
     fcfg: Optional[FastConfig] = None
     pixels: Optional[Pixels] = None
     cfg_digest: Optional[str] = None        # 这次搭建生效参数（harness + fastbuild）的摘要，放行要和它对得上
+    yaw_flow: Optional["YawFlow"] = None    # 转腕放置的入口（同一个官方状态文件和闸门）；None = 用不了
+    yaw_problem: Optional[str] = None       # 用不了转腕放置的原因
 
     def save(self) -> None:
         """账本落盘。落盘之后，之前调官方流程留下的"正在调用"标记才可以清掉（结果已经记进账本）。"""
@@ -102,6 +104,7 @@ def start_build(layout_path: str, mode: str, scenario: Optional[str] = None, con
     f = load_fast(fast_path)
     b.d["fast"] = {"version": 1, "grant": None, "placed_count": 0, "running": None,
                    "config_snapshot": snapshot_fast(f)}
+    b.d["yaw_place"] = yaw_flow_for(b, bdir, f)[0] is not None
     store.write_json_atomic(bdir / "build.json", b.d)
     return bdir, plan
 
@@ -144,7 +147,7 @@ def fast_config_for_build(ctx_build: Build, fast_path: Optional[str] = None) -> 
 
 INFLIGHT = store.INFLIGHT_FILE
 # 认得出是官方流程（或模拟器）的进程：run_grab_flow.sh 会 exec 成 grab_flow.py，pid 不变
-_OFFICIAL_MARKS = ("grab_flow", "fastbuild.simcam")
+_OFFICIAL_MARKS = ("grab_flow", "fastbuild.simcam", "fastbuild.yawplace")
 
 
 class TrackedFlow(OfficialFlow):
@@ -338,6 +341,60 @@ def official_for(build: Build, bdir: Path, fcfg: FastConfig) -> OfficialFlow:
     return TrackedFlow(o["command"], Path(o["state"]), bdir / "calls", env=env, label="live", inflight=bdir / INFLIGHT)
 
 
+YAW_NO_MOTION_EXIT = 8        # fastbuild.yawplace：角度做不到，一步没动、没写官方状态
+YAW_SCRIPT = Path(__file__).resolve().parent / "run_yawplace.sh"
+
+
+class YawFlow(TrackedFlow):
+    """转腕放置的入口：命令行和官方 place_block 一样（多了 --yaw 等），写的是同一个 .grab_state.json。
+
+    多认一个退出码 8：算出来转不过去，一步没动、没记录 → refused（官方仍认手里这块积木）。
+    last_unreachable 留着那次的主结果（原因、建议取料区先转多少度）。"""
+
+    def __init__(self, *a: Any, **kw: Any):
+        super().__init__(*a, **kw)
+        self.last_unreachable: Optional[Dict[str, Any]] = None
+
+    def run(self, phase: str, args=(), timeout_s: float = 300.0):
+        self.last_unreachable = None
+        out = super().run(phase, args, timeout_s)
+        if out.status == "refused" and out.exit_code == YAW_NO_MOTION_EXIT:
+            self.last_unreachable = next((m for m in out.messages if m.get("no_motion")), {})
+        return out
+
+    def _classify(self, phase, recording, motion, rc, timed_out, changed, flow1, msgs, dur, timeout_s, err_path,
+                  **kw):
+        if rc == YAW_NO_MOTION_EXIT and not timed_out and not changed:
+            m = next((m for m in msgs if m.get("no_motion") and m.get("ok") is False), None)
+            if m is not None:
+                return "refused", f"转腕放置没有执行（一步没动）：{m.get('reason') or '做不到'}", None
+        return OfficialFlow._classify(phase, recording, motion, rc, timed_out, changed, flow1, msgs, dur, timeout_s,
+                                      err_path, **kw)
+
+
+def yaw_flow_for(build: Build, bdir: Path, fcfg: FastConfig) -> Tuple[Optional[YawFlow], Optional[str]]:
+    """转腕放置的入口；用不了时返回 (None, 原因)。"""
+    if int(fcfg["yaw.mode"]) == 0:
+        return None, "fastbuild.yaml 的 yaw.mode 是 0（不用转腕放置）"
+    o = build.d["official"]
+    if o["label"] == "sim":
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        env["PYTHONIOENCODING"] = "utf-8"
+        return YawFlow([sys.executable, "-m", "fastbuild.simcam", "--world", o["world"]], Path(o["state"]),
+                       bdir / "calls", env=env, label="sim", inflight=bdir / INFLIGHT), None
+    skill = skill_dir_of(build)
+    if skill is None:
+        return None, "搭建记录里的官方命令不是 run_grab_flow.sh，找不到官方 lite-grasp 目录"
+    if not YAW_SCRIPT.is_file():
+        return None, f"缺少 {YAW_SCRIPT}"
+    env = dict(os.environ)
+    env["LITE_GRASP_PKG"] = str(skill)
+    env["LITE_FLOW_STATE"] = str(o["state"])      # 和官方调用写同一个状态文件
+    return YawFlow(["bash", str(YAW_SCRIPT)], Path(o["state"]), bdir / "calls", env=env, label="live-yaw",
+                   inflight=bdir / INFLIGHT), None
+
+
 def skill_dir_of(build: Build) -> Optional[Path]:
     cmd = build.d["official"].get("command") or []
     if len(cmd) >= 2 and str(cmd[-1]).endswith("run_grab_flow.sh"):
@@ -359,6 +416,8 @@ def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[P
         structure = Structure(layout.blocks, StructureParams.from_config(cfg))
         frame = None if not b.d.get("board") else BoardFrame.from_dict(b.d["board"])
         flow = official_for(b, s.build_dir, fcfg)
+        yflow, yproblem = yaw_flow_for(b, s.build_dir, fcfg)
+        b.d["yaw_place"] = yflow is not None       # 账本规则（要转角的块能不能抓、能不能放）按它判断
         sim = b.mode == "sim"
         if approver is None:
             approver = SimApprover() if sim else HumanApprover(float(cfg["approval.timeout_s"]))
@@ -372,7 +431,8 @@ def open_ctx(command: str, approver: Optional[Approver] = None, root: Optional[P
         b.d.setdefault("fast", {"version": 1, "grant": None, "placed_count": 0})
         digest = runner.config_digest({"harness": cfg.as_dict(),
                                        "fast": (b.d["fast"].get("config_snapshot") or {}).get("digest")})
-        ctx = FastCtx(s, cfg, flow, approver, structure, frame, fcfg=fcfg, pixels=pixels, cfg_digest=digest)
+        ctx = FastCtx(s, cfg, flow, approver, structure, frame, fcfg=fcfg, pixels=pixels, cfg_digest=digest,
+                      yaw_flow=yflow, yaw_problem=yproblem)
         check_inflight(ctx)
         if fchanged:
             s.event("config_changed", keys=fchanged, source=fcfg.source)
