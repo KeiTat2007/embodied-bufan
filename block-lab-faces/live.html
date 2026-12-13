@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>小卓 · 表情联动</title>
+<link rel="icon" href="data:,">
+<style>
+html,body {margin:0;height:100%;background:#000;overflow:hidden}
+body {display:grid;place-items:center;touch-action:manipulation;cursor:none}
+canvas {width:min(100vw,100vh);height:min(100vw,100vh)}
+</style>
+<canvas aria-label="等你呀"></canvas>
+<script src="faces.js"></script>
+<script>
+'use strict';
+const screenFace=document.querySelector('canvas'), ctx=screenFace.getContext('2d');
+const demo=location.protocol==='file:' || location.pathname==='/demo';
+const steps=[['idle',2],['think',2],['search',3],['focus',3],['done',2.4],['love',2.4],['sleep',Infinity]];
+let current, started=0, drawn=-Infinity, demoStart=performance.now(), lastSuccess=demoStart;
+function change(id) {
+  const face=BlockFaces.list.find(x=>x.id===id);
+  if(!face || current===face)return;
+  current=face;
+  started=performance.now();
+  drawn=-Infinity;
+  document.title=(demo?'七步演示':'状态联动')+' · '+face.name;
+  screenFace.setAttribute('aria-label',face.name);
+}
+function size() {
+  const n=Math.min(2160,Math.max(1,Math.round(Math.min(innerWidth,innerHeight)*(devicePixelRatio||1))));
+  screenFace.width=screenFace.height=n;
+  drawn=-Infinity;
+}
+function tick(now) {
+  if(demo) {
+    let elapsed=(now-demoStart)/1000;
+    for(const [id,seconds] of steps) {
+      if(elapsed<seconds){change(id);break}
+      elapsed-=seconds;
+    }
+  } else if(now-lastSuccess>1800) {
+    // 页面失联时避免一直显示上次的成功表情。
+    change('pause');
+  }
+  if(now-drawn>=32) {
+    BlockFaces.draw(ctx,current.id,Math.max(0,now-started)/(current.seconds*1000));
+    drawn=now;
+  }
+  requestAnimationFrame(tick);
+}
+async function poll() {
+  const abort=new AbortController();
+  const timeout=setTimeout(()=>abort.abort(),1200);
+  try {
+    const r=await fetch('/state',{cache:'no-store',signal:abort.signal});
+    if(r.ok) {
+      const {face}=await r.json();
+      if(BlockFaces.list.some(x=>x.id===face)) {
+        change(face);
+        lastSuccess=performance.now();
+      }
+    }
+  } catch {} finally {
+    clearTimeout(timeout);
+    setTimeout(poll,180);
+  }
+}
+async function full() {
+  try {
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {}
+}
+addEventListener('resize',size);
+addEventListener('dblclick',full);
+addEventListener('keydown',e=>{
+  if(e.repeat)return;
+  if(e.key.toLowerCase()==='f')full();
+  if(demo && e.key===' '){e.preventDefault();demoStart=performance.now()}
+});
+size();change('idle');requestAnimationFrame(tick);
+if(!demo)poll();
+</script>
+</html>
