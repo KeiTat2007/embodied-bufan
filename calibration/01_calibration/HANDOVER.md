@@ -14,7 +14,7 @@
 | URDF | `$LITE_WS/src/lite_move_controller/lite_ik_node/config/model/lite_000_asm.urdf`（新布局，不是 skill 默认的 `src/Lite_IK_node/...`） |
 | 手眼 JSON | `$LITE_WS/.dsh/skills/lite-grasp/config/wrist_camera_handeye.json` |
 | 标定数据 | 只放 `~/.calib/`（skill 铁律 10） |
-| ROS 域 | **`ROS_DOMAIN_ID=12`**（PhysBrain TEAM 02 / group-2） |
+| ROS 域 | **`ROS_DOMAIN_ID=12`**（PhysBrain TEAM 02 / token 见接入卡，不入库） |
 | 新 skill 包 | `$HOME/bisia/skills/`（比工作区里 `.dsh/skills/` 的新，见 §4.5） |
 | 环境脚本 | `/tmp/world_env.sh`（等价于 `~/bisia/world-local.sh` 导出的环境，**但不含 codex 启动**） |
 
